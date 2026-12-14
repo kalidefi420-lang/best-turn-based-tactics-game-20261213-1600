@@ -1,16 +1,127 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sproutguard — Shove Pests Into Thorns</title>
 <style>
-  html,body{margin:0;padding:0;background:#10281a;height:100%;overflow:hidden}
-  #stage{display:flex;align-items:center;justify-content:center;height:100vh}
-  canvas{display:block;box-shadow:0 10px 40px rgba(0,0,0,.5);cursor:pointer}
-</style>
-</head>
-<body>
-<div id="stage"><canvas id="game" width="1280" height="800"></canvas></div>
-<script type="module" src="./main.js"></script>
-</body>
-</html>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#173d26;font-family:Verdana,Geneva,sans-serif;color:#fff7e0;overflow:hidden}
+#app{width:1280px;height:800px;margin:0 auto;background:linear-gradient(#1d4d2e,#14351f);position:relative;padding:10px 14px}
+header{display:flex;align-items:center;gap:16px;height:52px}
+.logo{font-size:25px;font-weight:900;letter-spacing:1px;color:#ffe9a8}
+.headline{flex:1;text-align:center;font-size:31px;font-weight:900;letter-spacing:.5px;color:#fff3cf;text-shadow:0 3px 0 #0c2a16}
+.headline b{color:#ffb03a}.round{font-size:19px;font-weight:900;color:#ffe9a8;background:#0f2f1a;border:2px solid #3f7d4c;border-radius:12px;padding:7px 12px}
+main{display:flex;gap:12px}
+#boardWrap{width:856px}
+#board{position:relative;width:856px;height:582px;background:#5a3d24;border:5px solid #2c1c0e;border-radius:16px;overflow:hidden;box-shadow:0 8px 0 #0b2413}
+.tile{position:absolute;width:107px;height:97px;border:1px solid rgba(60,35,15,.45)}
+.tile.soilA{background:#7a5636}.tile.soilB{background:#6e4c2f}
+.tile.grassA{background:#79a84b}.tile.grassB{background:#6f9c42}
+.tile.thorn{background:#4c3a5e}.tile.pond{background:#3d8fc4}.tile.high{background:#a8c46a;box-shadow:inset 0 -14px 0 #7d9c46,inset 0 4px 0 #cfe39a}
+.tile.hedge{background:#2f6b35}.tile.wall{background:#8d8578;box-shadow:inset 0 -12px 0 #665e52}
+.tile.sproutT{background:#8fbf57}
+.tile .terr{position:absolute;inset:4px;pointer-events:none}
+.tile .tlabel{position:absolute;left:5px;bottom:3px;font-size:10px;font-weight:900;letter-spacing:.6px;color:rgba(255,247,224,.92);text-shadow:0 1px 2px #0009;pointer-events:none}
+.tile.move{outline:4px solid #ffe36e;outline-offset:-4px;cursor:pointer}
+.tile.target{outline:4px solid #ff5a3c;outline-offset:-4px;cursor:pointer}
+.tile.danger::after{content:"";position:absolute;inset:0;background:rgba(255,60,40,.28)}
+.tile.cursor{outline:4px dashed #fff;outline-offset:-7px}
+.unit{position:absolute;width:98px;height:92px;left:4px;top:-4px;pointer-events:none;filter:drop-shadow(0 5px 3px rgba(0,0,0,.45))}
+.unit svg{width:100%;height:100%}
+.plate{position:absolute;left:50%;transform:translateX(-50%);bottom:5px;background:#10240f;color:#fff;font-size:11px;font-weight:900;padding:2px 7px;border-radius:8px;white-space:nowrap;pointer-events:none;border:1.5px solid #ffe9a855}
+.plate.hero{background:#14532d}.plate.boss{background:#7c1d12;font-size:12px}
+.hpbar{position:absolute;left:14px;right:14px;bottom:23px;height:7px;background:#20140acc;border-radius:4px;overflow:hidden;pointer-events:none}
+.hpbar i{display:block;height:100%;background:#7ee06a}.hpbar i.low{background:#ffcf3f}.hpbar i.crit{background:#ff5a3c}
+.selring{position:absolute;inset:2px;border:5px solid #ffe36e;border-radius:14px;pointer-events:none;animation:pulse 1s infinite alternate}
+@keyframes pulse{from{opacity:.55}to{opacity:1}}
+#chainFx{position:absolute;inset:0;pointer-events:none;z-index:5}
+.chainLabel{position:absolute;transform:translate(-50%,-50%);background:#d92c1a;color:#fff;font-size:24px;font-weight:900;padding:5px 16px;border-radius:12px;border:3px solid #fff3cf;box-shadow:0 4px 0 #0008;white-space:nowrap}
+aside{width:380px;height:582px;display:flex;flex-direction:column;gap:7px}
+.meters{display:flex;gap:9px}
+.meter{flex:1;background:#fff3cf;color:#40260d;border-radius:14px;padding:6px 12px;border:3px solid #d9a441}
+.meter small{display:block;font-size:12px;font-weight:900;letter-spacing:1px;color:#8a5a16}
+.meter b{font-size:34px;line-height:1}.meter span{font-size:12px;font-weight:700;color:#6b4a1e}
+.panel{background:#fff8e2;color:#33240f;border-radius:14px;padding:7px 12px;border:3px solid #d9c48a}
+.panel h3{font-size:12px;letter-spacing:1.4px;color:#7a5a20;margin-bottom:4px}
+#turnOrder{display:flex;gap:5px;flex-wrap:wrap}
+.chip{width:52px;text-align:center;background:#efe0b8;border:2px solid #c9ab63;border-radius:10px;padding:1px 0 2px}
+.chip svg{width:32px;height:28px}.chip div{font-size:9px;font-weight:900;line-height:1.1}
+.chip.now{border-color:#e07b1f;background:#ffe1a8;box-shadow:0 0 0 2px #e07b1f}
+.chip.foe{background:#f3d3c2}
+#forecast{min-height:172px}
+.fcTop{display:flex;align-items:center;gap:8px}
+.fcFace{width:70px;height:62px;background:#e9f2cf;border:3px solid #9db86a;border-radius:12px;text-align:center}
+.fcFace.foe{background:#f7ddd2;border-color:#c97a5e}.fcFace svg{width:52px;height:44px}
+.fcFace div{font-size:10px;font-weight:900;margin-top:-4px;white-space:nowrap}
+.fcArrow{font-size:30px;font-weight:900;color:#e07b1f}
+.fcHit{margin-left:auto;text-align:right}.fcHit b{font-size:40px;color:#1d7a34;line-height:1}
+.fcHit div{font-size:14px;font-weight:900;color:#b03a1e}
+.chainBadge{display:inline-block;background:#d92c1a;color:#fff;font-weight:900;font-size:16px;padding:3px 12px;border-radius:9px;margin:6px 0 4px}
+.fcMath{font-size:23px;font-weight:900;color:#33240f}
+.fcWeak{font-size:15px;font-weight:900;color:#7c1d12}
+.lethal{display:inline-block;background:#d92c1a;color:#fff;font-size:21px;font-weight:900;padding:3px 14px;border-radius:9px;margin-left:8px}
+.fcSub{font-size:13px;font-weight:700;color:#6b5326;margin-top:3px}
+.obj{font-size:14.5px;font-weight:800;line-height:1.35}
+#log{font-size:13px;font-weight:700;line-height:1.4;color:#4a3a1c;min-height:52px}
+#log b{color:#b03a1e}
+footer{display:flex;gap:10px;margin-top:10px;height:104px}
+.card{flex:1;background:#fff8e2;color:#33240f;border:3px solid #d9c48a;border-radius:14px;padding:8px 12px;cursor:pointer;text-align:left;font-family:inherit;position:relative}
+.card:hover{border-color:#e07b1f}.card.sel{border-color:#d92c1a;box-shadow:0 0 0 3px #ffb03a}
+.card .ap{position:absolute;top:7px;right:9px;background:#e07b1f;color:#fff;font-weight:900;font-size:15px;padding:2px 9px;border-radius:8px}
+.card h4{font-size:18px;font-weight:900;padding-right:58px;white-space:nowrap}.card p{font-size:13.5px;font-weight:700;color:#6b5326;margin-top:3px;line-height:1.3;padding-bottom:15px}
+.card .key{position:absolute;bottom:6px;right:10px;font-size:12px;font-weight:900;color:#a98a4e}
+.btn{border:none;border-radius:14px;font-family:inherit;font-weight:900;cursor:pointer;color:#fff;padding:0 20px;font-size:19px}
+.btn.undo{background:#5b7d3a}.btn.dangerB{background:#a8321f}.btn.end{background:#e07b1f;font-size:22px}
+.btn:hover{filter:brightness(1.12)}
+.screen{position:absolute;inset:0;background:linear-gradient(#1d4d2e,#123219);z-index:9;padding:26px 40px;display:none}
+.screen.on{display:block}
+.screen h2{font-size:42px;font-weight:900;text-align:center;color:#fff3cf;letter-spacing:1px}
+.screen h2 b{color:#ffb03a}
+.gradeS{width:230px;height:230px;margin:18px auto;background:#fff3cf;border:8px solid #e0a41f;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#7a4d08;box-shadow:0 10px 0 #0b2413}
+.gradeS b{font-size:130px;line-height:.95}.gradeS span{font-size:19px;font-weight:900;letter-spacing:2px}
+.statRow{display:flex;gap:14px;justify-content:center;margin-top:16px}
+.stat{background:#fff8e2;color:#33240f;border-radius:14px;border:3px solid #d9c48a;padding:10px 22px;text-align:center;min-width:190px}
+.stat small{display:block;font-size:13px;font-weight:900;letter-spacing:1px;color:#8a5a16}.stat b{font-size:34px}
+.bigBtn{display:block;margin:24px auto 0;background:#e07b1f;color:#fff;border:none;font-family:inherit;font-size:24px;font-weight:900;padding:14px 44px;border-radius:14px;cursor:pointer}
+.squadRow{display:flex;gap:16px;justify-content:center;margin-top:20px}
+.heroCard{width:252px;background:#fff8e2;color:#33240f;border-radius:16px;border:4px solid #d9c48a;padding:12px;text-align:center}
+.heroCard svg{width:150px;height:138px}.heroCard h4{font-size:27px;font-weight:900}
+.heroCard .role{font-size:15px;font-weight:900;color:#b05e14;letter-spacing:1px}
+.heroCard p{font-size:15px;font-weight:700;color:#5c4722;line-height:1.4;margin-top:6px}
+.boonRow{display:flex;gap:16px;justify-content:center;margin-top:20px}
+.boon{width:360px;background:#fff3cf;color:#33240f;border-radius:16px;border:4px solid #c9ab63;padding:14px 18px;cursor:pointer;text-align:left;font-family:inherit}
+.boon.first{border-color:#d92c1a;box-shadow:0 0 0 4px #ffb03a}
+.boon .rank{display:inline-block;background:#d92c1a;color:#fff;font-weight:900;font-size:15px;padding:2px 12px;border-radius:8px}
+.boon h4{font-size:27px;font-weight:900;margin:6px 0 4px}.boon p{font-size:16px;font-weight:700;color:#5c4722;line-height:1.4}
+.mapPath{position:relative;height:470px;margin-top:14px;background:#275c36;border:4px solid #3f7d4c;border-radius:18px}
+.node{position:absolute;width:64px;height:64px;border-radius:50%;background:#fff3cf;color:#5c3d0c;border:4px solid #c9ab63;font-weight:900;font-size:22px;display:flex;align-items:center;justify-content:center;transform:translate(-50%,-50%)}
+.node.done{background:#7ee06a;border-color:#2f7d32;color:#123d16}
+.node.now{background:#ffb03a;border-color:#d92c1a;box-shadow:0 0 0 5px #ffe36e}
+.node.boss{background:#7c1d12;color:#ffe9a8;border-color:#ffb03a}
+.biomeTag{position:absolute;font-size:15px;font-weight:900;letter-spacing:1px;color:#cfe8b8}
+.countStrip{text-align:center;font-size:21px;font-weight:900;color:#ffe9a8;margin-top:16px}
+.countStrip b{color:#ffb03a;font-size:27px}
+.hint{text-align:center;font-size:15px;font-weight:700;color:#b9d6a4;margin-top:10px}
+</style></head><body>
+<div id="app">
+<header><div class="logo">SPROUTGUARD</div>
+<div class="headline">SHOVE PESTS INTO <b>THORNS</b> — CHAIN SHOVES WIN</div>
+<div class="round" id="roundTag">ROUND 3/9</div></header>
+<main>
+<div id="boardWrap"><div id="board"></div></div>
+<aside>
+<div class="meters">
+<div class="meter"><small>HAZARD DMG</small><b id="hazardMeter">57</b> <span>terrain is the weapon</span></div>
+<div class="meter"><small>SHOVES</small><b id="shoveMeter">18</b> <span>chain them deep</span></div>
+</div>
+<div class="panel"><h3>TURN ORDER</h3><div id="turnOrder"></div></div>
+<div class="panel" id="forecast"></div>
+<div class="panel"><h3>OBJECTIVES</h3><div class="obj" id="objectives"></div></div>
+<div class="panel"><h3>BATTLE LOG</h3><div id="log"></div></div>
+</aside></main>
+<footer id="cards"></footer>
+<div class="screen" id="screen"></div>
+</div>
+<script src="art.js"></script><script src="heroes.js"></script><script src="pests.js"></script>
+<script src="terrain.js"></script><script src="stages.js"></script><script src="combat.js"></script>
+<script src="ai.js"></script><script src="save.js"></script><script src="ui.js"></script><script src="main.js"></script>
+</body></html>

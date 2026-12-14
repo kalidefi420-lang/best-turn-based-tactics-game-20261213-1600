@@ -1,79 +1,73 @@
-// Sproutguard pest AI: telegraphed intent. Each pest names its target and
-// damage before the enemy phase — "MOTHER GNAW telegraphs !5 on SPROUT" —
-// so body-blocking, pinning and funneling pests into thorns is a plan,
-// not a guess. Pinned pests stay in the hazard and take it again.
-import { manhattan, unitAt } from './combat.js';
-import { inBoard, blocksMovement, hazardDamageFor } from './terrain.js';
-import { ALL_PESTS_WEAK_THORNS_X2 } from './pests.js';
-
-export function telegraphEnemyIntent(state, pest) {
-  const targets = [
-    ...state.sprouts.filter(s => s.hp > 0).map(s => ({ ...s, kind: 'SPROUT' })),
-    ...(state.shrine && state.shrine.hp > 0 ? [{ ...state.shrine, kind: 'SHRINE' }] : []),
-    ...state.units.filter(u => u.side === 'hero' && u.hp > 0).map(u => ({ ...u, kind: u.name })),
-  ];
-  targets.sort((a, b) => manhattan(pest, a) - manhattan(pest, b));
-  const t = targets[0];
-  return { pest, target: t, damage: pest.atk, line: pest.name + ' telegraphs !' + pest.atk + ' on ' + (t ? t.kind : '—') };
-}
-export function allTelegraphs(state) {
-  return state.units.filter(u => u.side === 'pest' && u.hp > 0).map(p => telegraphEnemyIntent(state, p));
-}
-export function dangerTiles(state) {
-  const set = new Set();
-  for (const p of state.units.filter(u => u.side === 'pest' && u.hp > 0)) {
-    for (let y = 0; y < state.board.length; y++)
-      for (let x = 0; x < state.board[0].length; x++)
-        if (manhattan(p, { x, y }) <= p.mov + p.range) set.add(x + ',' + y);
+// Pest AI: gnaw the sprouts, bite the gardeners, telegraph the big hits.
+// Pests path around hazards when they can — until a shove says otherwise.
+window.SG = window.SG || {};
+SG.ai = (function () {
+  function dist(a, b) { return Math.abs(a.x - b.x) + Math.abs(a.y - b.y); }
+  function nearestTarget(state, pest) {
+    var def = SG.pests.pestDef(pest.kind), best = null, bestD = 99;
+    state.units.forEach(function (u) {
+      if (u.hp <= 0) return;
+      var wanted = def.ai === 'hero' ? u.side === 'hero'
+                 : (u.side === 'sprout' || u.side === 'hero');
+      if (!wanted) return;
+      var d = dist(pest, u) - (u.side === 'sprout' ? 2 : 0); // sprouts smell sweetest
+      if (d < bestD) { bestD = d; best = u; }
+    });
+    return best;
   }
-  return set;
-}
-
-function stepToward(state, pest, target) {
-  let steps = pest.mov;
-  while (steps-- > 0 && manhattan(pest, target) > pest.range) {
-    const options = [[1,0],[-1,0],[0,1],[0,-1]]
-      .map(([dx, dy]) => ({ x: pest.x + dx, y: pest.y + dy }))
-      .filter(t => inBoard(t.x, t.y) && !blocksMovement(state.board[t.y][t.x]) &&
-        !unitAt(state.units, t.x, t.y) && !state.sprouts.some(s => s.hp > 0 && s.x === t.x && s.y === t.y))
-      .sort((a, b) => manhattan(a, target) - manhattan(b, target));
-    if (!options.length || manhattan(options[0], target) >= manhattan(pest, target)) break;
-    pest.x = options[0].x; pest.y = options[0].y;
+  function stepToward(state, pest, target) {
+    var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]], best = null, bestScore = 99;
+    dirs.forEach(function (d) {
+      var nx = pest.x + d[0], ny = pest.y + d[1];
+      if (!SG.combat.inBounds(nx, ny)) return;
+      var kind = state.board[ny][nx];
+      if (SG.terrain.blocksMove(kind) || SG.combat.unitAt(state, nx, ny)) return;
+      var score = Math.abs(nx - target.x) + Math.abs(ny - target.y);
+      if (SG.terrain.isHazard(kind)) score += 3; // pests fear the thorns too
+      if (score < bestScore) { bestScore = score; best = [nx, ny]; }
+    });
+    if (best) { pest.x = best[0]; pest.y = best[1]; return true; }
+    return false;
   }
-}
-
-// Runs the whole enemy phase; returns log lines. Hazard tiles bite pests
-// that end their move in them — pin them there and they pay twice.
-export function runEnemyPhase(state, rng) {
-  const lines = [];
-  for (const pest of state.units.filter(u => u.side === 'pest' && u.hp > 0)) {
-    if (pest.pinned) { lines.push(pest.name + ' is pinned in the hazard'); pest.pinned = false; }
-    else {
-      const intent = telegraphEnemyIntent(state, pest);
-      if (intent.target) {
-        stepToward(state, pest, intent.target);
-        if (manhattan(pest, intent.target) <= pest.range) {
-          const sprout = state.sprouts.find(s => s.hp > 0 && s.x === intent.target.x && s.y === intent.target.y);
-          const hero = state.units.find(u => u.side === 'hero' && u.hp > 0 && u.x === intent.target.x && u.y === intent.target.y);
-          if (sprout) { sprout.hp -= pest.atk; lines.push(pest.name + ' bites SPROUT for ' + pest.atk); }
-          else if (state.shrine && state.shrine.hp > 0 && intent.target.kind === 'SHRINE' &&
-                   manhattan(pest, state.shrine) <= pest.range) {
-            state.shrine.hp -= pest.atk; lines.push(pest.name + ' cracks SHRINE for ' + pest.atk);
-          } else if (hero) {
-            const absorbed = Math.min(hero.shield || 0, pest.atk);
-            hero.shield = (hero.shield || 0) - absorbed;
-            hero.hp -= pest.atk - absorbed;
-            lines.push(pest.name + ' hits ' + hero.name + ' for ' + (pest.atk - absorbed));
-          }
-        }
-      }
+  function pestTurn(state, pest, rand, log) {
+    if (pest.hp <= 0) return;
+    var target = nearestTarget(state, pest);
+    if (!target) return;
+    var def = SG.pests.pestDef(pest.kind), steps = def.move;
+    while (steps-- > 0 && dist(pest, target) > 1) if (!stepToward(state, pest, target)) break;
+    // Standing in a hazard at the start of its turn still hurts.
+    var here = state.board[pest.y][pest.x];
+    if (SG.terrain.isHazard(here)) {
+      var hz = SG.combat.hazardFor(state, pest, here);
+      if (hz.total) { SG.combat.damageUnit(state, pest, hz.total, here.toUpperCase(), log); state.hazardDmg += hz.total; }
+      if (pest.hp <= 0) return;
     }
-    const hz = hazardDamageFor(state.board[pest.y][pest.x], state.boons);
-    if (hz && pest.hp > 0) {
-      const dmg = hz * ALL_PESTS_WEAK_THORNS_X2;
-      pest.hp -= dmg; state.hazard += dmg;
-      lines.push(pest.name + ' ends in hazards -' + dmg);
+    if (dist(pest, target) === 1) {
+      if (target.warded) { log.push(pest.name + ' gnaws the ward on ' + target.name + ' — <b>no damage</b>.'); return; }
+      var dmg = def.dmg + (state.ascension > 0 ? 1 : 0);
+      if (target.side === 'hero' && state.boons.thickskin) dmg = Math.max(1, dmg - 1);
+      SG.combat.damageUnit(state, target, dmg, pest.name, log);
+      log.push(pest.name + ' bites ' + target.name + ' for <b>' + dmg + '</b>.');
+      if (target.side === 'hero' && target.hp === 0) state.heroDeaths++;
+    } else if (def.boss) {
+      log.push('<b>' + pest.name + '</b> telegraphs ' + def.dmg + ' on ' + target.name + '. Shove her first.');
     }
   }
-  return lines;
-}
+  function runPestPhase(state, rand, log) {
+    var pests = state.units.filter(function (u) { return u.side === 'pest' && u.hp > 0; })
+      .sort(function (a, b) { return SG.pests.pestDef(b.kind).speed - SG.pests.pestDef(a.kind).speed; });
+    pests.forEach(function (p) { pestTurn(state, p, rand, log); });
+    state.units.forEach(function (u) { u.warded = false; });
+  }
+  function dangerTiles(state) {
+    var set = {};
+    state.units.forEach(function (p) {
+      if (p.side !== 'pest' || p.hp <= 0) return;
+      var reach = SG.pests.pestDef(p.kind).move + 1;
+      for (var y = 0; y < SG.terrain.H; y++) for (var x = 0; x < SG.terrain.W; x++)
+        if (Math.abs(x - p.x) + Math.abs(y - p.y) <= reach) set[x + ',' + y] = true;
+    });
+    return set;
+  }
+  return { pestTurn: pestTurn, runPestPhase: runPestPhase, dangerTiles: dangerTiles, nearestTarget: nearestTarget };
+})();

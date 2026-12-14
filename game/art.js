@@ -1,292 +1,155 @@
-// Sproutguard art: calm terraced beds (no hatching, no noise), large readable
-// vegetable guardians and insect pests with distinct silhouettes, warm cream
-// portrait chips. Special terrain alone carries texture; plain tiles rest.
-export const PALETTE_CREAM_AND_DEEP_GREEN = {
-  frame: '#173d22', frameDark: '#10281a', cream: '#fff6df', creamDim: '#f3e5c3',
-  gold: '#f2c53c', red: '#c0392b', ink: '#22301f', panel: '#1e5230',
-};
-export function roundedRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-}
-export function label(ctx, text, x, y, size, color, align = 'left', weight = 800) {
-  ctx.font = weight + ' ' + size + 'px Arial, Helvetica, sans-serif';
-  ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle';
-  ctx.fillText(text, x, y);
-}
-function ellipse(ctx, x, y, rx, ry, color) {
-  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fillStyle = color; ctx.fill();
-}
-function circle(ctx, x, y, r, color) { ellipse(ctx, x, y, r, r, color); }
+// Sproutguard actor art: one bold SVG silhouette per hero and pest kind,
+// drawn huge and high-contrast so every unit reads at a glance.
+window.SG = window.SG || {};
+SG.art = (function () {
+  function eyes(x1, x2, y, r) {
+    return '<circle cx="' + x1 + '" cy="' + y + '" r="' + r + '" fill="#fff"/>' +
+      '<circle cx="' + x2 + '" cy="' + y + '" r="' + r + '" fill="#fff"/>' +
+      '<circle cx="' + x1 + '" cy="' + (y + 1) + '" r="' + (r * 0.55) + '" fill="#1c1408"/>' +
+      '<circle cx="' + x2 + '" cy="' + (y + 1) + '" r="' + (r * 0.55) + '" fill="#1c1408"/>';
+  }
+  function mouth(cx, cy, w, angry) {
+    var d = angry ? 'M' + (cx - w) + ' ' + (cy + 4) + ' Q' + cx + ' ' + (cy - 5) + ' ' + (cx + w) + ' ' + (cy + 4)
+                  : 'M' + (cx - w) + ' ' + cy + ' Q' + cx + ' ' + (cy + 7) + ' ' + (cx + w) + ' ' + cy;
+    return '<path d="' + d + '" stroke="#1c1408" stroke-width="3.4" fill="none" stroke-linecap="round"/>';
+  }
+  function brows(x1, x2, y) {
+    return '<path d="M' + (x1 - 8) + ' ' + (y - 7) + ' L' + (x1 + 7) + ' ' + (y - 2) + '" stroke="#1c1408" stroke-width="4" stroke-linecap="round"/>' +
+      '<path d="M' + (x2 + 8) + ' ' + (y - 7) + ' L' + (x2 - 7) + ' ' + (y - 2) + '" stroke="#1c1408" stroke-width="4" stroke-linecap="round"/>';
+  }
+  function leafTop(cx, cy, s, col) {
+    return '<path d="M' + cx + ' ' + cy + ' q' + (-14 * s) + ' ' + (-20 * s) + ' ' + (-24 * s) + ' ' + (-22 * s) +
+      ' q' + (4 * s) + ' ' + (16 * s) + ' ' + (24 * s) + ' ' + (22 * s) + 'z" fill="' + col + '"/>' +
+      '<path d="M' + cx + ' ' + cy + ' q' + (10 * s) + ' ' + (-24 * s) + ' ' + (24 * s) + ' ' + (-26 * s) +
+      ' q' + (-2 * s) + ' ' + (18 * s) + ' ' + (-24 * s) + ' ' + (26 * s) + 'z" fill="' + col + '"/>';
+  }
 
-// One calm bed tile: soft checker, a terrace lip along the bottom edge so
-// height reads, texture only where the terrain itself matters.
-export function drawTerraceTile(ctx, x, y, s, terrain, parity, chip) {
-  const lift = terrain === 'high' ? 9 : terrain === 'wall' ? 7 : 3;
-  ctx.fillStyle = terrain === 'high' ? '#8a6a42' : '#5d8a4a';
-  ctx.fillRect(x, y + s - lift, s, lift);
-  const top = { plain: parity ? '#7cab5e' : '#83b364', thorn: '#6e4630', pond: '#7cab5e',
-    wall: '#9aa08e', hedge: '#7cab5e', high: '#a8c476' }[terrain];
-  ctx.fillStyle = top;
-  ctx.fillRect(x, y, s, s - lift);
-  ctx.strokeStyle = 'rgba(23,61,34,.35)'; ctx.lineWidth = 1;
-  ctx.strokeRect(x + .5, y + .5, s - 1, s - 1);
-  const cx = x + s / 2, cy = y + (s - lift) / 2;
-  if (terrain === 'thorn') drawThornBed(ctx, cx, cy, s);
-  if (terrain === 'pond') drawPond(ctx, cx, cy, s);
-  if (terrain === 'wall') drawStoneWall(ctx, x, y, s);
-  if (terrain === 'hedge') drawHedge(ctx, cx, cy, s);
-  if (terrain === 'high') drawHighTerrace(ctx, cx, cy, s);
-  if (chip) {
-    ctx.fillStyle = 'rgba(16,40,26,.75)';
-    roundedRect(ctx, x + s - 30, y + 3, 27, 16, 5); ctx.fill();
-    label(ctx, chip, x + s - 16, y + 11, 11, '#ffe9a8', 'center');
-  }
-}
-export function drawThornBed(ctx, cx, cy, s) {
-  ellipse(ctx, cx, cy + 6, s * .38, s * .26, '#59331f');
-  for (let i = -2; i <= 2; i++) {
-    const bx = cx + i * s * .15, h = s * (.34 - Math.abs(i) * .045);
-    ctx.beginPath();
-    ctx.moveTo(bx - 5, cy + 12); ctx.lineTo(bx, cy + 12 - h); ctx.lineTo(bx + 5, cy + 12);
-    ctx.closePath(); ctx.fillStyle = i % 2 ? '#e8dcc0' : '#f6ecd2'; ctx.fill();
-    ctx.strokeStyle = '#8a6a42'; ctx.lineWidth = 1; ctx.stroke();
-  }
-  circle(ctx, cx - 12, cy + 10, 3, '#c0392b'); circle(ctx, cx + 13, cy + 13, 3, '#c0392b');
-}
-export function drawPond(ctx, cx, cy, s) {
-  roundedRect(ctx, cx - s * .4, cy - s * .34, s * .8, s * .68, 14);
-  ctx.fillStyle = '#4a90c4'; ctx.fill();
-  roundedRect(ctx, cx - s * .4, cy - s * .34, s * .8, s * .3, 14);
-  ctx.fillStyle = '#62a8d8'; ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
-  for (const [ox, oy, w] of [[-14, -4, 16], [8, 6, 20], [-8, 15, 14]]) {
-    ctx.beginPath(); ctx.arc(cx + ox, cy + oy, w / 2, Math.PI * .15, Math.PI * .85); ctx.stroke();
-  }
-}
-export function drawStoneWall(ctx, x, y, s) {
-  ctx.fillStyle = '#b8bca8'; ctx.fillRect(x + 3, y + 8, s - 6, s - 18);
-  ctx.strokeStyle = '#7c806e'; ctx.lineWidth = 2;
-  for (let r = 0; r < 3; r++) {
-    ctx.beginPath(); ctx.moveTo(x + 3, y + 8 + r * (s - 18) / 3);
-    ctx.lineTo(x + s - 3, y + 8 + r * (s - 18) / 3); ctx.stroke();
-    const off = r % 2 ? s * .25 : s * .55;
-    ctx.beginPath(); ctx.moveTo(x + off, y + 8 + r * (s - 18) / 3);
-    ctx.lineTo(x + off, y + 8 + (r + 1) * (s - 18) / 3); ctx.stroke();
-  }
-}
-export function drawHedge(ctx, cx, cy, s) {
-  for (const [ox, oy, r] of [[-14, 6, 17], [13, 6, 18], [0, -8, 19], [-16, -6, 13], [16, -6, 13]])
-    circle(ctx, cx + ox, cy + oy, r, '#2f6b3e');
-  for (const [ox, oy] of [[-10, -12], [8, -4], [-4, 8], [14, 10]]) circle(ctx, cx + ox, cy + oy, 3, '#d84a3a');
-  label(ctx, '-20 HIT', cx, cy + s * .36, 10, '#dff0d8', 'center');
-}
-export function drawHighTerrace(ctx, cx, cy, s) {
-  ctx.strokeStyle = 'rgba(90,64,32,.5)'; ctx.lineWidth = 2;
-  roundedRect(ctx, cx - s * .36, cy - s * .3, s * .72, s * .6, 8); ctx.stroke();
-  for (const ox of [-16, 0, 16]) {
-    ctx.beginPath(); ctx.moveTo(cx + ox, cy + 12); ctx.lineTo(cx + ox - 5, cy - 8);
-    ctx.lineTo(cx + ox + 5, cy - 8); ctx.closePath();
-    ctx.fillStyle = '#3f7d33'; ctx.fill();
-  }
-  label(ctx, 'HIGH', cx, cy - s * .38, 10, '#5a4020', 'center');
-}
-export function drawSprout(ctx, cx, cy, s, hp, maxHp) {
-  ellipse(ctx, cx, cy + 18, 16, 6, '#6e4a2a');
-  ctx.strokeStyle = '#3f7d33'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(cx, cy + 18); ctx.quadraticCurveTo(cx, cy, cx, cy - 12); ctx.stroke();
-  ellipse(ctx, cx - 11, cy - 14, 12, 6, '#58a05a');
-  ellipse(ctx, cx + 11, cy - 18, 12, 6, '#6ab86a');
-  ctx.fillStyle = 'rgba(16,40,26,.8)'; roundedRect(ctx, cx - 24, cy - 36, 48, 16, 5); ctx.fill();
-  label(ctx, 'SPROUT', cx, cy - 28, 10, '#fff6df', 'center');
-  drawHpBar(ctx, cx - 20, cy + 24, 40, hp, maxHp, '#58c46a');
-}
-export function drawShrine(ctx, cx, cy, hp, maxHp) {
-  ctx.fillStyle = '#8a7a5c'; roundedRect(ctx, cx - 20, cy - 6, 40, 30, 4); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(cx - 26, cy - 6); ctx.lineTo(cx, cy - 28); ctx.lineTo(cx + 26, cy - 6);
-  ctx.closePath(); ctx.fillStyle = '#5c4a32'; ctx.fill();
-  circle(ctx, cx, cy + 8, 9, '#f2c53c'); circle(ctx, cx, cy + 8, 5, '#fff0b8');
-  ctx.fillStyle = 'rgba(16,40,26,.8)'; roundedRect(ctx, cx - 24, cy - 44, 48, 16, 5); ctx.fill();
-  label(ctx, 'SHRINE', cx, cy - 36, 10, '#fff6df', 'center');
-  drawHpBar(ctx, cx - 20, cy + 26, 40, hp, maxHp, '#f2c53c');
-}
-export function drawHpBar(ctx, x, y, w, hp, maxHp, color) {
-  ctx.fillStyle = 'rgba(16,40,26,.85)'; roundedRect(ctx, x, y, w, 6, 3); ctx.fill();
-  ctx.fillStyle = color; roundedRect(ctx, x + 1, y + 1, Math.max(0, (w - 2) * hp / maxHp), 4, 2); ctx.fill();
-}
-
-function drawLeafSprout(ctx, cx, cy, scale) {
-  ctx.strokeStyle = '#3f7d33'; ctx.lineWidth = 3 * scale; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.quadraticCurveTo(cx + 2 * scale, cy - 8 * scale, cx, cy - 13 * scale); ctx.stroke();
-  ellipse(ctx, cx - 8 * scale, cy - 13 * scale, 8 * scale, 4 * scale, '#58a05a');
-  ellipse(ctx, cx + 8 * scale, cy - 16 * scale, 8 * scale, 4 * scale, '#6ab86a');
-}
-function drawFace(ctx, cx, cy, scale, fierce) {
-  circle(ctx, cx - 7 * scale, cy - 2 * scale, 3.4 * scale, '#fff');
-  circle(ctx, cx + 7 * scale, cy - 2 * scale, 3.4 * scale, '#fff');
-  circle(ctx, cx - 7 * scale, cy - 2 * scale, 1.8 * scale, '#22301f');
-  circle(ctx, cx + 7 * scale, cy - 2 * scale, 1.8 * scale, '#22301f');
-  ctx.strokeStyle = '#22301f'; ctx.lineWidth = 2 * scale; ctx.lineCap = 'round';
-  ctx.beginPath();
-  if (fierce) { ctx.moveTo(cx - 6 * scale, cy + 8 * scale); ctx.lineTo(cx + 6 * scale, cy + 8 * scale); }
-  else ctx.arc(cx, cy + 4 * scale, 5 * scale, Math.PI * .2, Math.PI * .8);
-  ctx.stroke();
-  if (fierce) {
-    ctx.beginPath(); ctx.moveTo(cx - 11 * scale, cy - 9 * scale); ctx.lineTo(cx - 3 * scale, cy - 6 * scale);
-    ctx.moveTo(cx + 11 * scale, cy - 9 * scale); ctx.lineTo(cx + 3 * scale, cy - 6 * scale); ctx.stroke();
-  }
-}
-function drawWeapon(ctx, cx, cy, scale, role) {
-  ctx.lineCap = 'round';
-  if (role === 'SHOVE') { // lance
-    ctx.strokeStyle = '#8a6a42'; ctx.lineWidth = 3.5 * scale;
-    ctx.beginPath(); ctx.moveTo(cx + 14 * scale, cy + 16 * scale); ctx.lineTo(cx + 30 * scale, cy - 18 * scale); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx + 30 * scale, cy - 24 * scale); ctx.lineTo(cx + 36 * scale, cy - 12 * scale);
-    ctx.lineTo(cx + 25 * scale, cy - 13 * scale); ctx.closePath(); ctx.fillStyle = '#d8dde2'; ctx.fill();
-  } else if (role === 'SETUP') { // bow
-    ctx.strokeStyle = '#8a6a42'; ctx.lineWidth = 3.5 * scale;
-    ctx.beginPath(); ctx.arc(cx + 22 * scale, cy, 18 * scale, -Math.PI * .45, Math.PI * .45); ctx.stroke();
-    ctx.strokeStyle = '#fff6df'; ctx.lineWidth = 1.5 * scale;
-    ctx.beginPath(); ctx.moveTo(cx + 34 * scale, cy - 13 * scale); ctx.lineTo(cx + 34 * scale, cy + 13 * scale); ctx.stroke();
-  } else if (role === 'WALL') { // mallet / shield
-    ctx.strokeStyle = '#8a6a42'; ctx.lineWidth = 4 * scale;
-    ctx.beginPath(); ctx.moveTo(cx + 16 * scale, cy + 14 * scale); ctx.lineTo(cx + 28 * scale, cy - 10 * scale); ctx.stroke();
-    ctx.fillStyle = '#9aa4ae'; roundedRect(ctx, cx + 18 * scale, cy - 24 * scale, 22 * scale, 15 * scale, 3 * scale); ctx.fill();
-  } else if (role === 'SUPPORT') { // sword / staff
-    ctx.strokeStyle = '#d8dde2'; ctx.lineWidth = 4 * scale;
-    ctx.beginPath(); ctx.moveTo(cx + 16 * scale, cy + 14 * scale); ctx.lineTo(cx + 32 * scale, cy - 16 * scale); ctx.stroke();
-    ctx.strokeStyle = '#8a6a42'; ctx.lineWidth = 3 * scale;
-    ctx.beginPath(); ctx.moveTo(cx + 12 * scale, cy + 8 * scale); ctx.lineTo(cx + 22 * scale, cy + 16 * scale); ctx.stroke();
-  } else { // mobility / control: twin leaves blade
-    ctx.strokeStyle = '#58a05a'; ctx.lineWidth = 4 * scale;
-    ctx.beginPath(); ctx.moveTo(cx + 14 * scale, cy + 12 * scale); ctx.quadraticCurveTo(cx + 32 * scale, cy, cx + 28 * scale, cy - 18 * scale); ctx.stroke();
-  }
-}
-
-// Large readable guardian: vegetable silhouette + role weapon + leaf sprout.
-export function drawHeroBody(ctx, hero, cx, cy, scale = 1) {
-  ellipse(ctx, cx, cy + 24 * scale, 20 * scale, 6 * scale, 'rgba(16,40,26,.3)');
-  const shape = hero.shape;
-  if (shape === 'carrot' || shape === 'radish' || shape === 'beet') {
-    ctx.beginPath();
-    ctx.moveTo(cx - 17 * scale, cy - 14 * scale);
-    ctx.quadraticCurveTo(cx, cy - 22 * scale, cx + 17 * scale, cy - 14 * scale);
-    ctx.quadraticCurveTo(cx + 10 * scale, cy + 10 * scale, cx, cy + 26 * scale);
-    ctx.quadraticCurveTo(cx - 10 * scale, cy + 10 * scale, cx - 17 * scale, cy - 14 * scale);
-    ctx.fillStyle = hero.color; ctx.fill();
-    ctx.strokeStyle = hero.dark; ctx.lineWidth = 2 * scale; ctx.stroke();
-    if (shape === 'radish') ellipse(ctx, cx, cy + 14 * scale, 8 * scale, 10 * scale, '#fff');
-  } else if (shape === 'mushroom') {
-    ctx.fillStyle = '#f0e6d2'; roundedRect(ctx, cx - 11 * scale, cy - 2 * scale, 22 * scale, 24 * scale, 8 * scale); ctx.fill();
-    ctx.beginPath(); ctx.arc(cx, cy - 2 * scale, 24 * scale, Math.PI, 0); ctx.closePath();
-    ctx.fillStyle = hero.color; ctx.fill();
-    for (const [ox, oy] of [[-12, -14], [4, -20], [14, -10]]) circle(ctx, cx + ox * scale, cy + oy * scale, 4 * scale, '#fff6df');
-  } else if (shape === 'sunflower') {
-    for (let i = 0; i < 10; i++) {
-      const a = i / 10 * Math.PI * 2;
-      ellipse(ctx, cx + Math.cos(a) * 20 * scale, cy + Math.sin(a) * 20 * scale, 8 * scale, 5 * scale, '#f2c53c');
+  var HERO_ART = {
+    bram: function () { // carrot knight, orange spear
+      return leafTop(50, 22, 1, '#3f9e3a') +
+        '<path d="M28 26 Q50 14 72 26 L58 88 Q50 96 42 88z" fill="#f07d1e" stroke="#8a3d05" stroke-width="3"/>' +
+        '<path d="M34 44 h20 M38 62 h16" stroke="#c85a0d" stroke-width="4" stroke-linecap="round"/>' +
+        eyes(42, 60, 40, 6) + mouth(51, 54, 8, false) +
+        '<path d="M76 14 L84 78" stroke="#7a4a1c" stroke-width="5" stroke-linecap="round"/>' +
+        '<path d="M76 4 L86 20 L70 20z" fill="#dfe6ea" stroke="#5a6a72" stroke-width="2.5"/>' +
+        '<circle cx="24" cy="58" r="13" fill="#3f7d4c" stroke="#ffe9a8" stroke-width="3.5"/>';
+    },
+    mira: function () { // plum archer, violet hood + bow
+      return '<path d="M22 40 Q24 12 50 10 Q76 12 78 40 L74 78 Q50 90 26 78z" fill="#7a3fa0" stroke="#3d1a57" stroke-width="3"/>' +
+        '<ellipse cx="50" cy="46" rx="21" ry="24" fill="#f2c79b"/>' +
+        eyes(42, 58, 44, 5.5) + mouth(50, 58, 7, false) +
+        leafTop(50, 14, 0.8, '#57b34a') +
+        '<path d="M84 18 Q96 48 84 80" stroke="#7a4a1c" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+        '<path d="M84 18 L84 80" stroke="#fff3cf" stroke-width="2"/>' +
+        '<path d="M64 48 h26 M90 48 l-8 -5 M90 48 l-8 5" stroke="#ffe36e" stroke-width="4" stroke-linecap="round"/>';
+    },
+    tomas: function () { // garlic cleric, cream bulb + staff
+      return '<path d="M50 6 Q58 26 70 38 Q84 54 78 74 Q72 92 50 92 Q28 92 22 74 Q16 54 30 38 Q42 26 50 6z" fill="#f6ead2" stroke="#a98a5e" stroke-width="3"/>' +
+        '<path d="M38 34 Q34 62 40 86 M62 34 Q66 62 60 86" stroke="#d9c49a" stroke-width="3.5" fill="none"/>' +
+        eyes(42, 58, 52, 5.5) + mouth(50, 66, 7, false) +
+        '<path d="M84 22 L84 88" stroke="#7a4a1c" stroke-width="5" stroke-linecap="round"/>' +
+        '<circle cx="84" cy="16" r="10" fill="#ffe36e" stroke="#c98a12" stroke-width="3"/>' +
+        '<path d="M84 6 v20 M74 16 h20" stroke="#c98a12" stroke-width="3"/>';
+    },
+    gus: function () { // pumpkin brute, huge orange gourd + mallet
+      return '<ellipse cx="48" cy="56" rx="34" ry="36" fill="#e86a12" stroke="#8a3d05" stroke-width="3.5"/>' +
+        '<path d="M34 26 Q26 56 34 86 M62 26 Q70 56 62 86" stroke="#c2540c" stroke-width="4" fill="none"/>' +
+        '<path d="M44 22 q2 -12 12 -14 l3 8 q-8 2 -9 8z" fill="#3f7d2e"/>' +
+        eyes(38, 58, 50, 6.5) + brows(38, 58, 42) + mouth(48, 68, 10, true) +
+        '<path d="M80 44 L92 84" stroke="#7a4a1c" stroke-width="6" stroke-linecap="round"/>' +
+        '<rect x="70" y="18" width="28" height="26" rx="6" fill="#9a6a3a" stroke="#5c3d1c" stroke-width="3" transform="rotate(14 84 31)"/>';
     }
-    circle(ctx, cx, cy, 17 * scale, '#8a6420');
-  } else if (shape === 'corn' || shape === 'cob') {
-    ellipse(ctx, cx, cy, 15 * scale, 24 * scale, hero.color);
-    ctx.strokeStyle = hero.dark; ctx.lineWidth = 1.5 * scale;
-    for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(cx + i * 8 * scale, cy - 20 * scale); ctx.lineTo(cx + i * 8 * scale, cy + 20 * scale); ctx.stroke(); }
-    ellipse(ctx, cx - 16 * scale, cy + 14 * scale, 7 * scale, 14 * scale, '#58a05a');
-    ellipse(ctx, cx + 16 * scale, cy + 14 * scale, 7 * scale, 14 * scale, '#58a05a');
-  } else {
-    ellipse(ctx, cx, cy, 20 * scale, 22 * scale, hero.color);
-    ctx.strokeStyle = hero.dark; ctx.lineWidth = 2 * scale;
-    if (shape === 'pumpkin' || shape === 'onion' || shape === 'garlic' || shape === 'acorn') {
-      for (const f of [-.55, 0, .55]) {
-        ctx.beginPath(); ctx.ellipse(cx + f * 18 * scale, cy, 9 * scale, 21 * scale, 0, 0, Math.PI * 2); ctx.stroke();
-      }
-    }
-    if (shape === 'acorn') { ctx.beginPath(); ctx.arc(cx, cy - 12 * scale, 19 * scale, Math.PI, 0); ctx.closePath(); ctx.fillStyle = hero.dark; ctx.fill(); }
-    if (shape === 'berry' || shape === 'plum') circle(ctx, cx - 7 * scale, cy - 9 * scale, 5 * scale, 'rgba(255,255,255,.45)');
-  }
-  drawLeafSprout(ctx, cx, cy - 20 * scale, scale);
-  drawFace(ctx, cx, cy + 2 * scale, scale, hero.role === 'SHOVE' || hero.role === 'WALL');
-  drawWeapon(ctx, cx, cy, scale, hero.role);
-}
+  };
 
-// Large readable pest: insect body, six legs, wings or shell, red eyes.
-export function drawPestBody(ctx, pest, cx, cy, scale = 1) {
-  const s = scale * (pest.boss ? 1.3 : 1);
-  ellipse(ctx, cx, cy + 22 * s, 20 * s, 6 * s, 'rgba(16,40,26,.3)');
-  ctx.strokeStyle = pest.dark; ctx.lineWidth = 3 * s; ctx.lineCap = 'round';
-  for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
-    ctx.beginPath();
-    ctx.moveTo(cx + side * 13 * s, cy + (i * 8 - 6) * s);
-    ctx.lineTo(cx + side * 26 * s, cy + (i * 9 - 2) * s);
-    ctx.stroke();
+  function bugBody(col, dark, wingCol) {
+    return (wingCol ? '<ellipse cx="24" cy="40" rx="17" ry="26" fill="' + wingCol + '" opacity=".85" transform="rotate(-24 24 40)"/>' +
+      '<ellipse cx="76" cy="40" rx="17" ry="26" fill="' + wingCol + '" opacity=".85" transform="rotate(24 76 40)"/>' : '') +
+      '<ellipse cx="50" cy="56" rx="31" ry="36" fill="' + col + '" stroke="' + dark + '" stroke-width="3.5"/>' +
+      '<path d="M50 24 V90" stroke="' + dark + '" stroke-width="4"/>' +
+      '<path d="M22 44 L6 34 M22 64 L5 68 M78 44 L94 34 M78 64 L95 68" stroke="' + dark + '" stroke-width="5" stroke-linecap="round"/>' +
+      eyes(40, 60, 42, 6.5) + brows(40, 60, 34) + mouth(50, 58, 8, true);
   }
-  if (pest.wings) {
-    ellipse(ctx, cx - 18 * s, cy - 14 * s, 16 * s, 7 * s, 'rgba(220,238,250,.75)');
-    ellipse(ctx, cx + 18 * s, cy - 14 * s, 16 * s, 7 * s, 'rgba(220,238,250,.75)');
-  }
-  ellipse(ctx, cx, cy + 4 * s, 19 * s, 17 * s, pest.color);
-  ctx.strokeStyle = pest.dark; ctx.lineWidth = 2 * s;
-  ctx.beginPath(); ctx.ellipse(cx, cy + 4 * s, 19 * s, 17 * s, 0, 0, Math.PI * 2); ctx.stroke();
-  if (pest.pattern === 'stripes') for (const f of [-.45, 0, .45]) {
-    ctx.beginPath(); ctx.ellipse(cx + f * 30 * s, cy + 4 * s, 6 * s, 16 * s, 0, 0, Math.PI * 2);
-    ctx.fillStyle = pest.dark; ctx.fill();
-  }
-  if (pest.pattern === 'segments') for (const oy of [-6, 2, 10]) {
-    ctx.beginPath(); ctx.moveTo(cx - 16 * s, cy + oy * s); ctx.lineTo(cx + 16 * s, cy + oy * s); ctx.stroke();
-  }
-  if (pest.pattern === 'spots') for (const [ox, oy] of [[-9, -2], [8, 6], [2, -8]]) circle(ctx, cx + ox * s, cy + oy * s, 3.5 * s, pest.dark);
-  if (pest.pattern === 'shell') {
-    ctx.beginPath(); ctx.moveTo(cx, cy - 12 * s); ctx.lineTo(cx, cy + 18 * s); ctx.stroke();
-    circle(ctx, cx - 8 * s, cy - 4 * s, 3 * s, 'rgba(255,255,255,.5)');
-  }
-  circle(ctx, cx, cy - 14 * s, 12 * s, pest.dark);
-  circle(ctx, cx - 5 * s, cy - 15 * s, 3.6 * s, '#ff5040');
-  circle(ctx, cx + 5 * s, cy - 15 * s, 3.6 * s, '#ff5040');
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * s;
-  for (const side of [-1, 1]) {
-    ctx.beginPath(); ctx.moveTo(cx + side * 4 * s, cy - 6 * s);
-    ctx.lineTo(cx + side * 7 * s, cy - 1 * s); ctx.lineTo(cx + side * 10 * s, cy - 6 * s); ctx.stroke();
-    ctx.strokeStyle = pest.dark;
-    ctx.beginPath(); ctx.moveTo(cx + side * 6 * s, cy - 24 * s);
-    ctx.quadraticCurveTo(cx + side * 14 * s, cy - 34 * s, cx + side * 18 * s, cy - 30 * s); ctx.stroke();
-    ctx.strokeStyle = '#fff';
-  }
-  if (pest.boss) drawCrown(ctx, cx, cy - 34 * s, s);
-}
-export function drawCrown(ctx, cx, cy, s) {
-  ctx.beginPath();
-  ctx.moveTo(cx - 14 * s, cy + 6 * s); ctx.lineTo(cx - 14 * s, cy - 6 * s);
-  ctx.lineTo(cx - 7 * s, cy); ctx.lineTo(cx, cy - 10 * s); ctx.lineTo(cx + 7 * s, cy);
-  ctx.lineTo(cx + 14 * s, cy - 6 * s); ctx.lineTo(cx + 14 * s, cy + 6 * s); ctx.closePath();
-  ctx.fillStyle = '#f2c53c'; ctx.fill(); ctx.strokeStyle = '#a8822f'; ctx.lineWidth = 1.5 * s; ctx.stroke();
-  circle(ctx, cx, cy + 1 * s, 3 * s, '#c0392b');
-}
+  var PEST_ART = {
+    beetle: function () { return bugBody('#4a2c6e', '#241238', null) +
+      '<path d="M36 22 Q30 6 18 4 M64 22 Q70 6 82 4" stroke="#241238" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="34" cy="70" r="5" fill="#b48ae0"/><circle cx="66" cy="70" r="5" fill="#b48ae0"/>'; },
+    aphid: function () { return '<ellipse cx="50" cy="58" rx="30" ry="34" fill="#7ec850" stroke="#38661c" stroke-width="3.5"/>' +
+      '<path d="M38 28 Q30 8 16 6 M62 28 Q70 8 84 6" stroke="#38661c" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="15" cy="6" r="6" fill="#38661c"/><circle cx="85" cy="6" r="6" fill="#38661c"/>' +
+      eyes(41, 59, 48, 7) + mouth(50, 66, 8, true) +
+      '<path d="M24 66 L8 78 M76 66 L92 78" stroke="#38661c" stroke-width="5" stroke-linecap="round"/>'; },
+    slug: function () { return '<path d="M12 84 Q10 52 40 44 Q78 34 86 60 Q90 84 66 86 L24 86z" fill="#5ec8b8" stroke="#1f6e60" stroke-width="3.5"/>' +
+      '<path d="M70 44 Q66 22 54 14 M82 48 Q84 26 74 16" stroke="#1f6e60" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="53" cy="13" r="7" fill="#fff"/><circle cx="74" cy="15" r="7" fill="#fff"/>' +
+      '<circle cx="53" cy="14" r="3.4" fill="#1c1408"/><circle cx="74" cy="16" r="3.4" fill="#1c1408"/>' +
+      mouth(64, 62, 8, true) + '<path d="M22 74 q14 -8 28 0" stroke="#2f9e8c" stroke-width="4" fill="none"/>'; },
+    wasp: function () { return bugBody('#f2c41e', '#7a5a05', '#cfe8f5') +
+      '<path d="M24 62 Q50 74 76 62 M28 78 Q50 88 72 78" stroke="#241a04" stroke-width="7" fill="none"/>' +
+      '<path d="M50 92 L44 80 h12z" fill="#241a04"/>'; },
+    moth: function () { return '<ellipse cx="22" cy="52" rx="20" ry="32" fill="#c9a0dc" stroke="#6e4488" stroke-width="3" transform="rotate(-18 22 52)"/>' +
+      '<ellipse cx="78" cy="52" rx="20" ry="32" fill="#c9a0dc" stroke="#6e4488" stroke-width="3" transform="rotate(18 78 52)"/>' +
+      '<circle cx="22" cy="44" r="7" fill="#ffe36e"/><circle cx="78" cy="44" r="7" fill="#ffe36e"/>' +
+      '<ellipse cx="50" cy="56" rx="20" ry="36" fill="#8a5aa8" stroke="#4a2c63" stroke-width="3.5"/>' +
+      eyes(43, 57, 40, 6) + mouth(50, 56, 6, true) +
+      '<path d="M42 24 Q34 8 22 6 M58 24 Q66 8 78 6" stroke="#4a2c63" stroke-width="4.5" fill="none" stroke-linecap="round"/>'; },
+    mite: function () { return '<circle cx="50" cy="56" r="34" fill="#c23b2a" stroke="#6e1408" stroke-width="3.5"/>' +
+      '<path d="M24 38 L6 26 M20 58 L2 58 M26 78 L10 90 M76 38 L94 26 M80 58 L98 58 M74 78 L90 90" stroke="#6e1408" stroke-width="5" stroke-linecap="round"/>' +
+      eyes(40, 60, 50, 7) + brows(40, 60, 41) + mouth(50, 68, 9, true); },
+    tick: function () { return '<ellipse cx="50" cy="58" rx="29" ry="33" fill="#8a5a2e" stroke="#4a2c0e" stroke-width="3.5"/>' +
+      '<circle cx="50" cy="30" r="14" fill="#6e451e" stroke="#4a2c0e" stroke-width="3"/>' +
+      eyes(44, 56, 29, 4.5) + '<path d="M24 44 L6 32 M22 64 L4 70 M76 44 L94 32 M78 64 L96 70" stroke="#4a2c0e" stroke-width="5" stroke-linecap="round"/>' +
+      '<path d="M36 66 q14 8 28 0" stroke="#4a2c0e" stroke-width="4" fill="none"/>'; },
+    caterpillar: function () { return '<circle cx="24" cy="72" r="17" fill="#57b34a" stroke="#2c6622" stroke-width="3"/>' +
+      '<circle cx="46" cy="66" r="20" fill="#6cc45c" stroke="#2c6622" stroke-width="3"/>' +
+      '<circle cx="70" cy="52" r="23" fill="#7ed46c" stroke="#2c6622" stroke-width="3.5"/>' +
+      eyes(63, 78, 47, 5.5) + mouth(70, 60, 6, true) +
+      '<path d="M62 32 Q56 16 44 14 M78 32 Q82 15 92 12" stroke="#2c6622" stroke-width="4.5" fill="none" stroke-linecap="round"/>'; },
+    hopper: function () { return '<ellipse cx="48" cy="58" rx="30" ry="32" fill="#4aa84e" stroke="#1f5c24" stroke-width="3.5"/>' +
+      '<path d="M22 78 L4 92 M74 78 L94 88" stroke="#1f5c24" stroke-width="7" stroke-linecap="round"/>' +
+      '<path d="M36 30 Q28 10 14 6 M60 30 Q66 10 80 6" stroke="#1f5c24" stroke-width="4.5" fill="none" stroke-linecap="round"/>' +
+      eyes(39, 57, 48, 7) + mouth(48, 66, 8, true); },
+    snail: function () { return '<path d="M8 86 Q14 66 44 64 L84 64 Q94 64 92 76 Q90 88 74 88 L20 88z" fill="#e8b04a" stroke="#8a5e10" stroke-width="3.5"/>' +
+      '<circle cx="40" cy="46" r="30" fill="#c96a2e" stroke="#7a3a0e" stroke-width="3.5"/>' +
+      '<path d="M40 46 m-18 0 a18 18 0 1 1 18 18 a11 11 0 1 0 -11 -11" stroke="#7a3a0e" stroke-width="4" fill="none"/>' +
+      '<path d="M80 64 Q78 42 68 32 M90 64 Q94 44 86 32" stroke="#8a5e10" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="67" cy="30" r="7" fill="#fff"/><circle cx="87" cy="30" r="7" fill="#fff"/>' +
+      '<circle cx="67" cy="31" r="3.4" fill="#1c1408"/><circle cx="87" cy="31" r="3.4" fill="#1c1408"/>'; },
+    spider: function () { return '<path d="M28 40 L4 22 M24 58 L2 56 M30 76 L10 92 M72 40 L96 22 M76 58 L98 56 M70 76 L90 92" stroke="#241a2e" stroke-width="6" stroke-linecap="round"/>' +
+      '<ellipse cx="50" cy="60" rx="30" ry="32" fill="#3d2c52" stroke="#170f24" stroke-width="3.5"/>' +
+      '<circle cx="50" cy="32" r="17" fill="#4e3866" stroke="#170f24" stroke-width="3"/>' +
+      eyes(43, 57, 30, 5) + '<circle cx="35" cy="24" r="3.4" fill="#ff5a3c"/><circle cx="65" cy="24" r="3.4" fill="#ff5a3c"/>' +
+      '<path d="M42 44 l4 8 M58 44 l-4 8" stroke="#fff" stroke-width="4" stroke-linecap="round"/>'; },
+    mothergnaw: function () { return '<path d="M18 34 L4 12 M82 34 L96 12" stroke="#3d0f08" stroke-width="7" stroke-linecap="round"/>' +
+      '<ellipse cx="50" cy="56" rx="38" ry="40" fill="#a82c1a" stroke="#4a0f06" stroke-width="4"/>' +
+      '<path d="M20 60 Q50 78 80 60 M26 82 Q50 94 74 82" stroke="#6e1a0c" stroke-width="6" fill="none"/>' +
+      eyes(37, 63, 42, 8) + brows(37, 63, 31) +
+      '<path d="M30 66 Q50 58 70 66 L64 80 L56 68 L48 81 L40 68 L34 79z" fill="#fff3cf" stroke="#4a0f06" stroke-width="2.5"/>' +
+      '<path d="M34 20 l8 -12 8 10 8 -13 8 13 8 -10 6 12z" fill="#f2c41e" stroke="#8a5e05" stroke-width="2.5"/>'; }
+  };
 
-// Portrait chip: the same body art clipped into a cream circle — used in
-// turn order, the forecast, squad cards and the campaign map.
-export function drawPortrait(ctx, unit, cx, cy, r) {
-  circle(ctx, cx, cy, r, '#fff6df');
-  ctx.save();
-  ctx.beginPath(); ctx.arc(cx, cy, r - 1, 0, Math.PI * 2); ctx.clip();
-  ctx.fillStyle = unit.side === 'pest' ? '#f6dfd2' : '#e2f0d2';
-  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-  const scale = r / 30;
-  if (unit.side === 'pest') drawPestBody(ctx, unit, cx, cy + 4 * scale, scale * .92);
-  else drawHeroBody(ctx, unit, cx, cy + 4 * scale, scale * .92);
-  ctx.restore();
-  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = unit.side === 'pest' ? '#c0392b' : '#2f6b3e'; ctx.lineWidth = 2.5; ctx.stroke();
-}
-export function drawShoveArrow(ctx, x1, y1, x2, y2) {
-  ctx.strokeStyle = '#f2c53c'; ctx.lineWidth = 7; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-  const a = Math.atan2(y2 - y1, x2 - x1);
-  ctx.beginPath();
-  ctx.moveTo(x2 + Math.cos(a) * 14, y2 + Math.sin(a) * 14);
-  ctx.lineTo(x2 + Math.cos(a + 2.6) * 16, y2 + Math.sin(a + 2.6) * 16);
-  ctx.lineTo(x2 + Math.cos(a - 2.6) * 16, y2 + Math.sin(a - 2.6) * 16);
-  ctx.closePath(); ctx.fillStyle = '#f2c53c'; ctx.fill();
-}
+  function sproutArt() {
+    return '<path d="M50 92 V44" stroke="#2c6622" stroke-width="8" stroke-linecap="round"/>' +
+      leafTop(50, 44, 1.9, '#57c24a') +
+      '<ellipse cx="50" cy="90" rx="30" ry="8" fill="#5a3d24"/>' +
+      eyes(43, 57, 62, 4.5) + mouth(50, 72, 6, false);
+  }
+  function unitSvg(kind) {
+    if (kind === 'sprout') return '<svg viewBox="0 0 100 96" aria-hidden="true">' + sproutArt() + '</svg>';
+    var draw = HERO_ART[kind] || PEST_ART[kind] || PEST_ART.beetle;
+    return '<svg viewBox="0 0 100 96" aria-hidden="true">' + draw() + '</svg>';
+  }
+  function portraitSvg(kind) { return unitSvg(kind); }
+
+  function terrainSvg(kind) {
+    if (kind === 'thorn') return '<svg viewBox="0 0 100 90" class="terr"><path d="M14 84 Q20 40 8 14 M38 86 Q40 36 30 8 M62 86 Q60 34 72 8 M86 84 Q80 42 92 16" stroke="#2c1a3e" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M14 52 l-12 -8 M36 44 l-13 -6 M64 46 l13 -8 M84 54 l12 -7 M30 24 l-11 -9 M72 26 l11 -10" stroke="#e8dcff" stroke-width="4.5" stroke-linecap="round"/><circle cx="50" cy="66" r="7" fill="#c23b6e"/></svg>';
+    if (kind === 'pond') return '<svg viewBox="0 0 100 90" class="terr"><path d="M8 34 q14 -10 28 0 t28 0 t28 0 M8 58 q14 -10 28 0 t28 0 t28 0" stroke="#bfe6f7" stroke-width="6" fill="none" stroke-linecap="round"/><ellipse cx="72" cy="24" rx="16" ry="9" fill="#57b34a"/><circle cx="72" cy="20" r="6" fill="#f2a8c9"/></svg>';
+    if (kind === 'high') return '<svg viewBox="0 0 100 90" class="terr"><path d="M6 78 h88 M14 64 h72" stroke="#7d9c46" stroke-width="6" stroke-linecap="round"/><path d="M28 52 l10 -18 10 18 M56 52 l10 -18 10 18" stroke="#4e7a2e" stroke-width="5" fill="none" stroke-linecap="round"/></svg>';
+    if (kind === 'hedge') return '<svg viewBox="0 0 100 90" class="terr"><circle cx="28" cy="52" r="24" fill="#3f8a44"/><circle cx="56" cy="38" r="27" fill="#4a9c4e"/><circle cx="78" cy="58" r="21" fill="#35753a"/><circle cx="44" cy="34" r="5" fill="#f2a8c9"/><circle cx="70" cy="50" r="5" fill="#ffe36e"/></svg>';
+    if (kind === 'wall') return '<svg viewBox="0 0 100 90" class="terr"><rect x="10" y="22" width="80" height="56" rx="6" fill="#a39a8a"/><path d="M10 42 h80 M10 62 h80 M36 22 v20 M64 42 v20 M36 62 v16" stroke="#665e52" stroke-width="5"/></svg>';
+    if (kind === 'sprout') return '<svg viewBox="0 0 100 90" class="terr"><path d="M50 86 V46" stroke="#2c6622" stroke-width="7" stroke-linecap="round"/>' + leafTop(50, 46, 1.5, '#57c24a') + '<ellipse cx="50" cy="86" rx="26" ry="7" fill="#5a3d24"/></svg>';
+    return '';
+  }
+
+  return { unitSvg: unitSvg, portraitSvg: portraitSvg, terrainSvg: terrainSvg,
+           heroKinds: Object.keys(HERO_ART), pestKinds: Object.keys(PEST_ART) };
+})();
