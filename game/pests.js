@@ -1,34 +1,42 @@
-// Sproutguard v5 — twenty pest kinds, six crowned bosses. Every boss is weak
-// to thorns x2 and changes phase at half health, opening a shove window.
-'use strict';
-const pestKinds = [
-  // name, hp, atk, move, colour, trait
-  ['APHID', 12, 3, 3, '#5da33a', 'swarm'], ['MITE', 10, 2, 4, '#c94f4f', 'quick'],
-  ['SLUGGO', 16, 4, 2, '#7a9e4f', 'slow'], ['WASP', 13, 5, 4, '#e8b93a', 'flyer'],
-  ['CATERPILLAR', 15, 4, 3, '#4f9e6a', 'muncher'], ['GNAW', 14, 5, 3, '#8e5a3a', 'biter'],
-  ['SPITTER', 12, 4, 3, '#3a9ea3', 'ranged'], ['BEETLE', 18, 4, 2, '#5a4a8e', 'armoured'],
-  ['HOPPER', 13, 4, 5, '#6ab04c', 'leaper'], ['MOTH', 11, 3, 4, '#b8a888', 'flyer'],
-  ['TICK', 14, 3, 3, '#7a3a3a', 'drainer'], ['SNAIL', 20, 3, 1, '#c98e5a', 'armoured'],
-  ['LOCUST', 13, 6, 4, '#a3b03a', 'muncher'], ['BORER', 15, 5, 3, '#8e6a2f', 'biter'],
-  ['WEEVIL', 12, 4, 3, '#6a7a8e', 'quick'], ['THRIP', 9, 2, 5, '#d9c93a', 'swarm'],
-  ['CUTWORM', 16, 6, 2, '#5e4a3a', 'muncher'], ['FLEA BEETLE', 11, 3, 5, '#3a5e8e', 'leaper'],
-  ['SCALE', 17, 2, 2, '#9e8e6a', 'armoured'], ['EARWIG', 13, 5, 4, '#6e3a2f', 'biter'],
-].map((p, i) => ({
-  id: p[0].toLowerCase().replace(/ /g, '-'), name: p[0], maxHp: p[1], atk: p[2],
-  move: p[3], colour: p[4], trait: p[5], boss: false, weakThorns: 1, firstStage: i,
+// Sproutguard pest roster: 16 garden pests plus 4 crowned bosses.
+// Every pest is WEAK: THORNS x2 — hazard damage, not weapon damage, wins.
+// Bosses gain a phase-II shove window below half health.
+export const PEST_COUNT_16 = 16;
+export const BOSS_COUNT_4 = 4;
+export const ALL_PESTS_WEAK_THORNS_X2 = 2;
+
+export function pestById(id) { return PESTS.find(p => p.id === id) || BOSSES.find(b => b.id === id); }
+export function bossPhaseTwoCheck(unit) { return unit.boss && unit.hp <= unit.maxHp / 2; }
+export function pestIntentDamage(pest) { return pest.atk; }
+
+// id, name, hp, atk, mov, range, colour, shade, wings?, pattern
+const ROWS = [
+  ['aphid',  'APHID',  12, 3, 3, 1, '#6aa844', '#446e2a', 0, 'spots'],
+  ['mite',   'MITE',   12, 3, 4, 1, '#c0503c', '#84301f', 0, 'plain'],
+  ['sluggo', 'SLUGGO', 13, 3, 2, 1, '#7a9a4e', '#4f6a2e', 0, 'stripes'],
+  ['wasp',   'WASP',   13, 4, 5, 1, '#e0a83c', '#8a6420', 1, 'stripes'],
+  ['cater',  'CATERPILLAR', 13, 3, 3, 1, '#58a05a', '#356b38', 0, 'segments'],
+  ['gnaw',   'GNAW',   15, 4, 3, 1, '#8a5a3c', '#5c3a22', 0, 'plain'],
+  ['spitter','SPITTER', 15, 4, 3, 2, '#3c8a9a', '#22606e', 0, 'spots'],
+  ['beetle', 'BEETLE', 14, 4, 3, 1, '#4a4a72', '#2c2c48', 0, 'shell'],
+  ['hopper', 'HOPPER', 14, 4, 5, 1, '#5a9a3c', '#38631f', 1, 'segments'],
+  ['moth',   'MOTH',   13, 3, 4, 2, '#9a8ab0', '#66587e', 1, 'spots'],
+  ['tick',   'TICK',   14, 4, 4, 1, '#7a3c4a', '#4e222e', 0, 'plain'],
+  ['ant',    'ANT',    11, 3, 5, 1, '#a85a2e', '#6e3a18', 0, 'segments'],
+  ['snail',  'SNAIL',  16, 3, 2, 1, '#c09a5a', '#86662f', 0, 'shell'],
+  ['fly',    'FLY',    11, 3, 6, 1, '#5a6a72', '#38444a', 1, 'plain'],
+  ['weevil', 'WEEVIL', 13, 4, 3, 1, '#6a5a3c', '#44381f', 0, 'shell'],
+  ['borer',  'BORER',  15, 5, 3, 1, '#94502e', '#60301a', 0, 'stripes'],
+];
+
+export const PESTS = ROWS.map(r => ({
+  id: r[0], name: r[1], hp: r[2], atk: r[3], mov: r[4], range: r[5],
+  color: r[6], dark: r[7], wings: !!r[8], pattern: r[9], boss: false,
 }));
-const bossKinds = [
-  ['MOTHER GNAW', 34, 7, 3, '#7a2f3a', 'Thornwall Shrine'],
-  ['KING SLUG', 44, 6, 2, '#5e7a2f', 'Pondside Deep'],
-  ['QUEEN WASP', 38, 8, 4, '#c98e1e', 'Hedgerow Crown'],
-  ['LOCUST PRIME', 40, 9, 4, '#7a8e1e', 'Dry Beds'],
-  ['THE BORER', 48, 8, 3, '#5a3a1e', 'Root Cellar'],
-  ['VEXA, THORN EATER', 56, 9, 3, '#8e1e4f', 'Shrine of the Fourth Sprout'],
-].map((b, i) => ({
-  id: b[0].toLowerCase().replace(/[^a-z]+/g, '-'), name: b[0], maxHp: b[1], atk: b[2],
-  move: b[3], colour: b[4], trait: 'boss', boss: true, weakThorns: 2,
-  arena: b[5], phaseTwoAt: 0.5, firstStage: 4 + i * 5,
-}));
-const allPestKinds = pestKinds.concat(bossKinds);
-const pestById = id => allPestKinds.find(p => p.id === id);
-const bossPhaseWindow = unit => unit.boss && unit.hp <= unit.maxHp * 0.5 && !unit.phaseTwoDone;
+
+export const BOSSES = [
+  { id: 'mother_gnaw',  name: 'MOTHER GNAW',  hp: 34, atk: 5, mov: 3, range: 1, color: '#8a4a3c', dark: '#552a1e', wings: false, pattern: 'plain',   boss: true },
+  { id: 'elder_slug',   name: 'ELDER SLUG',   hp: 40, atk: 5, mov: 2, range: 1, color: '#6a8a4e', dark: '#3f5527', wings: false, pattern: 'stripes', boss: true },
+  { id: 'wasp_queen',   name: 'WASP QUEEN',   hp: 32, atk: 6, mov: 5, range: 1, color: '#d89a2c', dark: '#7c5514', wings: true,  pattern: 'stripes', boss: true },
+  { id: 'locust_king',  name: 'LOCUST KING',  hp: 38, atk: 6, mov: 4, range: 2, color: '#7a8a2e', dark: '#47521a', wings: true,  pattern: 'segments', boss: true },
+];

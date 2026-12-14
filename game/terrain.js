@@ -1,38 +1,43 @@
-// Sproutguard v5 — terrain is the weapon. Hazard values scale with Barbed Beds
-// stacks (x3 = thorns +6 cumulative). Ponds carry, walls bounce, hedges block
-// escape routes, high beds grant hit, the shrine counts as a fourth sprout.
-'use strict';
-const TERRAIN = {
-  soil:   { name: 'Soil',   hazard: 0, blocks: false, label: '' },
-  thorns: { name: 'Thorns', hazard: 6, blocks: false, label: '+6' },
-  pond:   { name: 'Pond',   hazard: 5, blocks: false, label: '+5', current: true },
-  wall:   { name: 'Wall',   hazard: 4, blocks: true,  label: '+4', bounce: true },
-  hedge:  { name: 'Hedge',  hazard: 0, blocks: true,  label: '-20 HIT', cover: 20 },
-  high:   { name: 'High',   hazard: 0, blocks: false, label: 'HIGH +5', hitBonus: 5 },
-  sprout: { name: 'Sprout', hazard: 0, blocks: true,  label: 'SPROUT' },
-  shrine: { name: 'Shrine', hazard: 0, blocks: true,  label: 'SHRINE' },
+// Sproutguard terrain: calm plain beds, raised terraces, and the hazards
+// that do the killing. Thorn beds, ponds and stone walls are the weapon;
+// hedges give cover, high terraces give +5 hit. Barbed Beds stacks raise
+// every hazard by +1 each — the boon chase that powers the whole run.
+export const BOARD_COLS_12 = 12;
+export const BOARD_ROWS_9 = 9;
+export const THORN_BASE_DAMAGE_4 = 4;
+export const POND_BASE_DAMAGE_3 = 3;
+export const WALL_BASE_DAMAGE_2 = 2;
+export const HEDGE_COVER_MINUS_20_HIT = -20;
+export const HIGH_TERRACE_PLUS_5_HIT = 5;
+
+export const TERRAIN = {
+  plain: { name: 'BED',    hazard: 0, blocks: false, chip: '' },
+  thorn: { name: 'THORNS', hazard: THORN_BASE_DAMAGE_4, blocks: false, chip: '+6' },
+  pond:  { name: 'POND',   hazard: POND_BASE_DAMAGE_3,  blocks: false, chip: '+5' },
+  wall:  { name: 'WALL',   hazard: WALL_BASE_DAMAGE_2,  blocks: true,  chip: '+4' },
+  hedge: { name: 'HEDGE',  hazard: 0, blocks: true,  chip: '-20' },
+  high:  { name: 'HIGH',   hazard: 0, blocks: false, chip: '+5' },
 };
-function barbedBonus(boons) { return (boons.barbedBeds || 0) * 2; } // x3 stacks -> +6
-function hazardValue(tileType, boons, marked) {
-  const base = TERRAIN[tileType] ? TERRAIN[tileType].hazard : 0;
-  if (!base) return 0;
-  return base + barbedBonus(boons) + (marked ? 2 : 0) + (boons.thornChorus ? 2 : 0);
+
+export function barbedBedsStack(boons) { return boons.barbed || 0; }
+export function hazardDamageFor(terrainKey, boons) {
+  const t = TERRAIN[terrainKey];
+  if (!t || !t.hazard) return 0;
+  return t.hazard + barbedBedsStack(boons);
 }
-function thornSpreadOnDeath(state, x, y) {
-  if (!state.boons.thornSpread) return null;
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  for (const [dx, dy] of dirs) {
-    const t = state.tiles.find(t => t.x === x + dx && t.y === y + dy);
-    if (t && t.type === 'soil') { t.type = 'thorns'; return t; }
-  }
-  return null;
+export function hazardChipLabel(terrainKey, boons) {
+  const d = hazardDamageFor(terrainKey, boons);
+  return d ? '+' + d : TERRAIN[terrainKey].chip;
 }
-function escapeRoutesBlocked(state, unit) {
-  // Count blocked neighbours: funnel positioning made visible and countable.
-  let blocked = 0;
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    const t = state.tiles.find(t => t.x === unit.x + dx && t.y === unit.y + dy);
-    if (!t || TERRAIN[t.type].blocks || state.units.some(u => u.alive && u.x === unit.x + dx && u.y === unit.y + dy)) blocked++;
-  }
-  return blocked;
+export function isHazardTile(terrainKey) { return TERRAIN[terrainKey].hazard > 0; }
+export function blocksMovement(terrainKey) { return TERRAIN[terrainKey].blocks; }
+export function terrainHitModifier(attackerTile, defenderTile) {
+  let m = 0;
+  if (attackerTile === 'high') m += HIGH_TERRACE_PLUS_5_HIT;
+  if (defenderTile === 'hedge') m += HEDGE_COVER_MINUS_20_HIT;
+  return m;
 }
+export function emptyBoard() {
+  return Array.from({ length: BOARD_ROWS_9 }, () => Array(BOARD_COLS_12).fill('plain'));
+}
+export function inBoard(x, y) { return x >= 0 && y >= 0 && x < BOARD_COLS_12 && y < BOARD_ROWS_9; }

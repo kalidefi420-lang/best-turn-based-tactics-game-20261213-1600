@@ -1,65 +1,50 @@
-// Sproutguard v5 — forty-one abilities. Every verb either shoves a pest toward a
-// hazard, pins it inside one, or protects a sprout. No defensive boons, ever.
-'use strict';
-const abilityBook = {};
-function defineAbility(id, name, ap, range, kind, blurb) {
-  abilityBook[id] = { id, name, ap, range, kind, blurb };
-}
-// Core shove verbs — terrain is the weapon.
-defineAbility('shove', 'Shove', 1, 1, 'shove', 'Push into hazards. Chains through pests.');
-defineAbility('longLunge', 'Long Lunge', 1, 2, 'shove', 'Shove from 2 tiles. +1 push tile.');
-defineAbility('dashShove', 'Dash Shove', 1, 3, 'shove', 'Move then shove in one action.');
-defineAbility('shoulderCheck', 'Shoulder Check', 1, 1, 'shove', 'Heavy shove: +2 damage on impact.');
-defineAbility('pondPush', 'Pond Push', 1, 2, 'shove', 'Shove toward water; current carries +1.');
-defineAbility('bounceShot', 'Bounce Shot', 1, 3, 'shove', 'Ranged shove; wall bounce deals +4.');
-// Setup and pin verbs — hold the target inside the hazard.
-defineAbility('pinSnare', 'Pin Snare', 1, 3, 'pin', 'Pin a pest in place for 1 round. It takes hazard damage again.');
-defineAbility('markThorns', 'Thorn Mark', 1, 3, 'mark', 'Marked pest takes +2 from every hazard.');
-defineAbility('scoutMark', 'Scout Mark', 0, 4, 'mark', 'Reveal intent; +10 hit against it.');
-defineAbility('rootWall', 'Root Wall', 1, 2, 'wall', 'Grow a hedge that blocks escape routes.');
-defineAbility('thornToss', 'Thorn Toss', 1, 3, 'terrain', 'Grow thorns on a soil tile.');
-defineAbility('volley', 'Pea Volley', 1, 3, 'strike', 'Ranged hit; flank bonus applies.');
-// Support verbs — perfect protection is non-negotiable.
-defineAbility('flankCut', 'Flank Cut', 1, 1, 'strike', 'Melee hit; +2 damage from the flank.');
-defineAbility('mendSprout', 'Mend Sprout', 1, 2, 'heal', 'Restore 6 HP to a sprout or the shrine.');
-defineAbility('pureHeal', 'Pure Heal', 1, 3, 'heal', 'Restore 8 HP to an ally.');
-defineAbility('rally', 'Rally', 1, 0, 'buff', 'Squad +5 hit and +5 crit this round.');
-defineAbility('sporeVeil', 'Spore Veil', 1, 2, 'buff', 'Ally takes half damage this round.');
-defineAbility('bodyBlock', 'Body Block', 0, 0, 'wall', 'Stand in the lane: pests must go through you.');
-defineAbility('swapStep', 'Swap Step', 0, 3, 'move', 'Swap places with an ally.');
-// The wider book: twenty-two more verbs unlocked across the campaign.
-[
-  ['hookDrag', 'Hook Drag', 1, 2, 'shove', 'Drag a pest 1 tile toward you, into hazard.'],
-  ['sweepArc', 'Sweep Arc', 2, 1, 'shove', 'Shove every adjacent pest outward.'],
-  ['catapultVine', 'Catapult Vine', 2, 2, 'shove', 'Launch a pest 3 tiles over the beds.'],
-  ['thornLash', 'Thorn Lash', 1, 2, 'pin', 'Pin and drag 1 tile into thorns.'],
-  ['mudTrap', 'Mud Trap', 1, 2, 'pin', 'Pest loses its move next round.'],
-  ['netCanopy', 'Net Canopy', 2, 3, 'pin', 'Pin two adjacent pests at once.'],
-  ['briarSeed', 'Briar Seed', 1, 3, 'terrain', 'Thorns spread to a second tile.'],
-  ['floodGate', 'Flood Gate', 2, 3, 'terrain', 'Turn soil into pond for 2 rounds.'],
-  ['stoneRaise', 'Stone Raise', 1, 2, 'terrain', 'Raise a wall: bounce pests off it.'],
-  ['highBed', 'High Bed', 1, 2, 'terrain', 'Raise a bed: +5 hit from the top.'],
-  ['sunLance', 'Sun Lance', 1, 4, 'strike', 'Long-range hit; crits in daylight.'],
-  ['seedMortar', 'Seed Mortar', 2, 4, 'strike', 'Splash hit that also shoves.'],
-  ['pruneStrike', 'Prune Strike', 1, 1, 'strike', 'Hit; +3 if target stands in hazard.'],
-  ['guardianStance', 'Guardian Stance', 1, 0, 'wall', 'Adjacent sprouts cannot be targeted.'],
-  ['funnelRoots', 'Funnel Roots', 2, 3, 'wall', 'Two hedges funnel pests to thorns.'],
-  ['secondWind', 'Second Wind', 1, 0, 'heal', 'Heal self 6 and refresh move.'],
-  ['dewBlessing', 'Dew Blessing', 1, 3, 'heal', 'Heal ally and cleanse pin.'],
-  ['shrineWard', 'Shrine Ward', 2, 0, 'buff', 'Shrine takes no damage this round.'],
-  ['thornChorus', 'Thorn Chorus', 2, 0, 'buff', 'All hazards +2 this round.'],
-  ['critFocus', 'Crit Focus', 1, 0, 'buff', '+20 crit this round. Crits spike hazards.'],
-  ['tempoStep', 'Tempo Step', 0, 0, 'move', 'Move 2 extra tiles this round.'],
-  ['leapBed', 'Leap Bed', 0, 3, 'move', 'Leap over a bed or hedge.'],
-].forEach(a => defineAbility(a[0], a[1], a[2], a[3], a[4], a[5]));
-const abilityCount = Object.keys(abilityBook).length; // 41
-// Boon draft priority is fixed by doctrine: Barbed Beds first, always.
-const boonDraft = [
-  { id: 'barbedBeds', name: 'BARBED BEDS', priority: 1, text: 'Thorn / pond / wall hazard +2 per stack', sub: 'Stacks to x3: thorns +6 cumulative' },
-  { id: 'longHaft', name: 'LONG HAFT', priority: 2, text: 'Every shove pushes +1 tile', sub: 'Reach the deep thorn beds' },
-  { id: 'keenPruners', name: 'KEEN PRUNERS', priority: 3, text: '+10% crit for the squad', sub: 'Crits spike the hazard too' },
-  { id: 'thornSpread', name: 'THORN SPREAD', priority: 4, text: 'Pests dying in thorns grow new thorns', sub: 'The bed feeds itself' },
-  { id: 'pinMastery', name: 'PIN MASTERY', priority: 5, text: 'Pins last +1 round', sub: 'Hold them in the hazard' },
-  { id: 'chainLinks', name: 'CHAIN LINKS', priority: 6, text: 'Chain shoves deal +1 per link', sub: 'Collisions compound' },
+// Sproutguard abilities: 32 hero abilities (two per hero) plus the universal
+// SHOVE every guardian carries — the signature verb. Cards show AP cost.
+// Kinds: shove, strike, pin, heal, guard, dash, plant, rally.
+export const ABILITY_COUNT_32 = 32;
+export const UNIVERSAL_SHOVE_CARD = { id: 'shove', name: 'SHOVE', ap: 1, kind: 'shove', range: 1, power: 0, desc: 'Push a pest into a hazard' };
+
+export function abilitiesForHero(heroId) { return ABILITIES.filter(a => a.hero === heroId); }
+export function abilityById(id) { return id === 'shove' ? UNIVERSAL_SHOVE_CARD : ABILITIES.find(a => a.id === id); }
+export function abilityCardCostLine(card) { return card.ap + ' AP · RNG ' + card.range; }
+
+// hero, name, kind, ap, range, power, description
+const ROWS = [
+  ['bram', 'LANCE SHOVE', 'shove', 1, 1, 1, 'Shove +1 weapon dmg'],
+  ['bram', 'ROOT STANCE', 'guard', 1, 0, 4, 'Gain 4 shield, hold ground'],
+  ['mira', 'PIN SHOT', 'pin', 1, 3, 2, 'Pin a pest in the hazard'],
+  ['mira', 'PEA VOLLEY', 'strike', 1, 3, 3, 'Ranged strike, flank bonus'],
+  ['tomas', 'MEND', 'heal', 1, 2, 6, 'Heal an ally for 6'],
+  ['tomas', 'FLANK STEP', 'dash', 1, 0, 2, 'Move 2 more, set the flank'],
+  ['gus', 'BELLY BUMP', 'shove', 1, 1, 2, 'Shove, collision +2'],
+  ['gus', 'WALL OF GOURD', 'guard', 1, 0, 6, 'Gain 6 shield, body-block'],
+  ['poppy', 'SPORE MEND', 'heal', 1, 3, 8, 'Heal an ally for 8'],
+  ['poppy', 'SLEEP SPORES', 'pin', 1, 2, 1, 'Pin and soften a pest'],
+  ['otto', 'SHELL SLAM', 'shove', 1, 1, 1, 'Shove from behind the shell'],
+  ['otto', 'GATEKEEPER', 'guard', 1, 0, 5, 'Shield self and sprouts'],
+  ['rhea', 'BEET DASH', 'dash', 1, 0, 3, 'Move 3 more this turn'],
+  ['rhea', 'SLIDING SHOVE', 'shove', 1, 1, 1, 'Shove after a long run'],
+  ['ivy', 'VINE SNARE', 'pin', 1, 2, 2, 'Snare a pest beside thorns'],
+  ['ivy', 'THORN LUNGE', 'strike', 1, 1, 5, 'Strike, crits feed hazards'],
+  ['king', 'KERNEL ORDER', 'rally', 1, 0, 1, 'Allies +1 move this round'],
+  ['king', 'COB BARRAGE', 'strike', 1, 2, 4, 'Two-tile ranged strike'],
+  ['sol', 'SUN MEND', 'heal', 1, 3, 6, 'Heal and cleanse an ally'],
+  ['sol', 'SEED FLARE', 'strike', 1, 3, 3, 'Blinding ranged strike'],
+  ['wren', 'RADISH RUSH', 'dash', 1, 0, 2, 'Move 2 more, then shove'],
+  ['wren', 'PIERCE SHOVE', 'shove', 1, 1, 2, 'Shove +2 weapon dmg'],
+  ['bea', 'BERRY BOMB', 'strike', 1, 3, 4, 'Splash beside a hazard'],
+  ['bea', 'STICKY BERRY', 'pin', 1, 3, 1, 'Pin a pest where it stands'],
+  ['cob', 'PLANT THORNS', 'plant', 1, 2, 0, 'Grow a thorn bed on a tile'],
+  ['cob', 'HUSK SHIELD', 'guard', 1, 2, 4, 'Shield an ally for 4'],
+  ['fern', 'FERN FADE', 'dash', 1, 0, 3, 'Move 3, ignore danger'],
+  ['fern', 'SPORE DART', 'pin', 1, 2, 2, 'Pin from the ferns'],
+  ['nils', 'GARLIC WARD', 'heal', 1, 2, 7, 'Heal an ally for 7'],
+  ['nils', 'WARDING SHOVE', 'shove', 1, 1, 0, 'Shove, no weapon dmg'],
+  ['uma', 'PLUM HEX', 'pin', 1, 3, 2, 'Hex: pest takes +2 hazard'],
+  ['uma', 'SOUR PLUM', 'strike', 1, 3, 5, 'Heavy ranged strike'],
 ];
-const boonById = id => boonDraft.find(b => b.id === id);
+
+export const ABILITIES = ROWS.map((r, i) => ({
+  id: r[0] + '_' + i, hero: r[0], name: r[1], kind: r[2], ap: r[3],
+  range: r[4], power: r[5], desc: r[6],
+}));

@@ -1,42 +1,39 @@
-// Sproutguard v5 — hero roster. Twenty garden defenders, four roles, specialist
-// squads per biome. Bram shoves, Mira pins, Tomas flanks and heals, Gus walls.
-'use strict';
-const HERO_ROLES = ['SHOVE', 'SETUP', 'SUPPORT', 'WALL', 'MOBILITY', 'CONTROL'];
-const heroRoster = [
-  // name, title, species, role, hp, atk, move, shoveTiles, colour, ability ids
-  ['BRAM', 'Carrot Lancer', 'carrot', 'SHOVE', 22, 3, 4, 2, '#e8762a', ['shove', 'longLunge', 'thornToss']],
-  ['MIRA', 'Pea Archer', 'pea', 'SETUP', 16, 3, 4, 1, '#4da33a', ['pinSnare', 'markThorns', 'volley']],
-  ['TOMAS', 'Onion Knight', 'onion', 'SUPPORT', 26, 4, 3, 1, '#e8dcc0', ['flankCut', 'mendSprout', 'rally']],
-  ['GUS', 'Pumpkin Brute', 'pumpkin', 'WALL', 32, 5, 3, 2, '#d97b1e', ['bodyBlock', 'shoulderCheck', 'rootWall']],
-  ['POPPY', 'Mushroom Medic', 'mushroom', 'SUPPORT', 18, 2, 4, 1, '#c94f4f', ['pureHeal', 'sporeVeil', 'mendSprout']],
-  ['OTTO', 'Acorn Runner', 'acorn', 'MOBILITY', 20, 3, 6, 1, '#9a6b35', ['dashShove', 'swapStep', 'scoutMark']],
-  ['RHEA', 'Radish Skirmisher', 'radish', 'MOBILITY', 19, 4, 5, 2, '#d94f6a', ['dashShove', 'flankCut', 'thornToss']],
-  ['IVY', 'Ivy Warden', 'ivy', 'CONTROL', 21, 3, 4, 1, '#2e7d4f', ['pinSnare', 'rootWall', 'thornToss']],
-  ['KING', 'Cabbage King', 'cabbage', 'CONTROL', 28, 4, 3, 2, '#6fae4e', ['bodyBlock', 'rally', 'shoulderCheck']],
-  ['SOL', 'Sunflower Sage', 'sunflower', 'SUPPORT', 17, 3, 4, 1, '#e8b93a', ['pureHeal', 'rally', 'markThorns']],
-  ['WREN', 'Turnip Duelist', 'turnip', 'SHOVE', 21, 4, 5, 2, '#e8e0d0', ['shove', 'flankCut', 'longLunge']],
-  ['BEA', 'Beet Sniper', 'beet', 'SETUP', 16, 4, 4, 1, '#8e2f4f', ['volley', 'markThorns', 'pinSnare']],
-  ['COB', 'Corn Sapper', 'corn', 'SETUP', 20, 3, 4, 1, '#e8c93a', ['thornToss', 'pondPush', 'bounceShot']],
-  ['FERN', 'Fern Scout', 'fern', 'MOBILITY', 18, 3, 6, 1, '#3f9e5f', ['scoutMark', 'swapStep', 'dashShove']],
-  ['NILS', 'Garlic Cleric', 'garlic', 'SUPPORT', 19, 2, 4, 1, '#f0ead8', ['pureHeal', 'mendSprout', 'sporeVeil']],
-  ['UMA', 'Eggplant Hexer', 'eggplant', 'SETUP', 17, 4, 4, 1, '#6a3d8e', ['markThorns', 'volley', 'pondPush']],
-  ['HOLLIS', 'Holly Pikeman', 'holly', 'SHOVE', 23, 4, 4, 2, '#b03a3a', ['longLunge', 'shove', 'bodyBlock']],
-  ['PEARL', 'Pearl Onion Guard', 'pearl', 'WALL', 30, 4, 3, 2, '#e6d7b8', ['rootWall', 'bodyBlock', 'shoulderCheck']],
-  ['JUNIPER', 'Juniper Ranger', 'juniper', 'CONTROL', 20, 3, 5, 1, '#2f6e5e', ['pinSnare', 'scoutMark', 'bounceShot']],
-  ['MOSS', 'Moss Golem', 'moss', 'WALL', 34, 5, 2, 3, '#5e8e4a', ['shoulderCheck', 'bodyBlock', 'rootWall']],
-].map((h, i) => ({
-  id: h[0].toLowerCase(), name: h[0], title: h[1], species: h[2], role: h[3],
-  maxHp: h[4], atk: h[5], move: h[6], shoveTiles: h[7], colour: h[8],
-  abilities: h[9], unlockStage: Math.min(29, i * 2),
+// Sproutguard hero roster: 16 garden guardians, each a distinct vegetable
+// silhouette with a role (shove / setup / support / wall / mobility / control).
+// The starting squad is Bram + Mira + Tomas + Gus; Poppy and Otto lead the bench.
+export const HERO_COUNT_16 = 16;
+export const STARTING_SQUAD_BRAM_MIRA_TOMAS_GUS = ['bram', 'mira', 'tomas', 'gus'];
+export const BENCH_LEADERS_POPPY_AND_OTTO = ['poppy', 'otto'];
+
+export function heroById(id) { return HEROES.find(h => h.id === id); }
+export function squadRoles(squadIds) { return squadIds.map(id => heroById(id).role); }
+export function heroPortraitPalette(hero) { return { body: hero.color, dark: hero.dark, leaf: '#3f7d33' }; }
+
+// id, name, kind, role, hp, atk, mov, range, shape, body colour, shade colour
+const ROWS = [
+  ['bram',  'BRAM',  'Carrot Lancer',  'SHOVE',    22, 3, 4, 1, 'carrot',    '#e8792e', '#b9531a'],
+  ['mira',  'MIRA',  'Pea Archer',     'SETUP',    16, 3, 4, 3, 'pea',       '#5da244', '#3c7030'],
+  ['tomas', 'TOMAS', 'Onion Knight',   'SUPPORT',  26, 4, 3, 1, 'onion',     '#e8dcc0', '#b8a67e'],
+  ['gus',   'GUS',   'Pumpkin Brute',  'WALL',     32, 5, 3, 1, 'pumpkin',   '#e08a2d', '#a85f18'],
+  ['poppy', 'POPPY', 'Mushroom Medic', 'SUPPORT',  18, 2, 4, 2, 'mushroom',  '#d84a3a', '#9c2f22'],
+  ['otto',  'OTTO',  'Acorn Warden',   'WALL',     30, 4, 3, 1, 'acorn',     '#a9743c', '#75501f'],
+  ['rhea',  'RHEA',  'Beet Runner',    'MOBILITY', 18, 3, 6, 1, 'beet',      '#b03a5b', '#7c2740'],
+  ['ivy',   'IVY',   'Sprout Duelist', 'CONTROL',  19, 4, 5, 1, 'sprout',    '#4c9a5f', '#2f6b3e'],
+  ['king',  'KING',  'Corn Captain',   'CONTROL',  24, 4, 4, 2, 'corn',      '#f0c040', '#c2941f'],
+  ['sol',   'SOL',   'Sunflower Sage', 'SUPPORT',  17, 3, 4, 3, 'sunflower', '#f2b63c', '#b57f1c'],
+  ['wren',  'WREN',  'Radish Lancer',  'SHOVE',    20, 4, 5, 1, 'radish',    '#e8e3da', '#c94f5e'],
+  ['bea',   'BEA',   'Berry Slinger',  'SETUP',    15, 3, 5, 3, 'berry',     '#8e4a9e', '#5f2f6e'],
+  ['cob',   'COB',   'Cob Engineer',   'SETUP',    21, 3, 4, 2, 'cob',       '#e5c15c', '#a8822f'],
+  ['fern',  'FERN',  'Fern Scout',     'MOBILITY', 16, 3, 6, 2, 'fern',      '#3e8e5a', '#27603c'],
+  ['nils',  'NILS',  'Garlic Cleric',  'SUPPORT',  20, 2, 4, 2, 'garlic',    '#efe9dc', '#b9ad93'],
+  ['uma',   'UMA',   'Plum Hexer',     'SETUP',    16, 4, 4, 3, 'plum',      '#7a4a8e', '#4e2c5e'],
+];
+
+export const HEROES = ROWS.map(r => ({
+  id: r[0], name: r[1], kind: r[2], role: r[3], hp: r[4], atk: r[5],
+  mov: r[6], range: r[7], shape: r[8], color: r[9], dark: r[10],
+  blurb: {
+    bram: 'frontline shove', mira: 'ranged setup', tomas: 'heal + flank',
+    gus: 'big body', poppy: 'pure heal', otto: 'holds the gate',
+  }[r[0]] || r[3].toLowerCase() + ' specialist',
 }));
-const heroById = id => heroRoster.find(h => h.id === id);
-// Specialist squads: two or three proven answers per biome and boss family.
-const specialistSquads = {
-  thornwall: [['bram', 'mira', 'tomas', 'gus'], ['hollis', 'ivy', 'poppy', 'moss'], ['wren', 'bea', 'nils', 'pearl']],
-  pondside: [['otto', 'cob', 'sol', 'gus'], ['fern', 'uma', 'tomas', 'king'], ['rhea', 'mira', 'poppy', 'pearl']],
-  hedgerow: [['bram', 'juniper', 'tomas', 'moss'], ['wren', 'ivy', 'nils', 'gus'], ['hollis', 'bea', 'sol', 'king']],
-  shrine: [['bram', 'mira', 'poppy', 'gus'], ['otto', 'mira', 'tomas', 'pearl'], ['rhea', 'juniper', 'nils', 'moss']],
-  boss: [['bram', 'mira', 'tomas', 'gus'], ['hollis', 'bea', 'poppy', 'moss'], ['wren', 'ivy', 'sol', 'pearl']],
-};
-const benchSwapHeroes = ['otto', 'rhea', 'poppy', 'fern', 'ivy', 'bea'];
-const startingSquadIds = ['bram', 'mira', 'tomas', 'gus'];

@@ -1,106 +1,86 @@
-// Sproutguard v5 — combat forecast and resolution. Every shove is forecast
-// before it lands: hit stack (base + high + flank), crit spike, chain links,
-// hazard landing, boss thorn weakness x2, pin holding the target in hazard.
-'use strict';
-let hazardDamageTotal = 0, shoveCountTotal = 0, chainBest = 0;
-function flankBonus(state, attacker, target) {
-  const allies = state.units.filter(u => u.alive && u.side === 'hero' && u !== attacker &&
-    Math.abs(u.x - target.x) + Math.abs(u.y - target.y) === 1);
-  return allies.length ? 15 : 0;
+// Sproutguard combat: the forecast is the game. Every shove previews hit,
+// crit, weapon damage and hazard damage as one readable sum —
+// DMG 3 + THORNS 12 = 15, WEAK: THORNS x2, LETHAL — before you commit.
+// Undo (Z) rewinds any player action; hazard damage is the win condition.
+import { hazardDamageFor, terrainHitModifier, inBoard, blocksMovement, TERRAIN } from './terrain.js';
+import { ALL_PESTS_WEAK_THORNS_X2, bossPhaseTwoCheck } from './pests.js';
+
+export const BASE_HIT_85 = 85;
+export const FLANK_BONUS_PLUS_15 = 15;
+export const BASE_CRIT_15 = 15;
+
+export function manhattan(a, b) { return Math.abs(a.x - b.x) + Math.abs(a.y - b.y); }
+export function unitAt(units, x, y) { return units.find(u => u.hp > 0 && u.x === x && u.y === y); }
+export function flankCheck(attacker, defender, units) {
+  return units.some(u => u.side === attacker.side && u.id !== attacker.id && u.hp > 0 &&
+    manhattan(u, defender) === 1 && !(u.x === attacker.x && u.y === attacker.y));
 }
-function hitChance(state, attacker, target) {
-  const tile = state.tiles.find(t => t.x === attacker.x && t.y === attacker.y);
-  const high = tile && tile.type === 'high' ? 5 : 0;
-  const hedge = state.tiles.find(t => t.x === target.x && t.y === target.y);
-  const cover = hedge && hedge.type === 'hedge' ? 20 : 0;
-  const rally = state.rallyRound === state.round ? 5 : 0;
-  return { total: Math.max(5, Math.min(100, 85 + high + flankBonus(state, attacker, target) + rally - cover)),
-           high, flank: flankBonus(state, attacker, target), cover };
-}
-function critChance(state) {
-  return 15 + (state.boons.keenPruners || 0) * 10 + (state.critFocusRound === state.round ? 20 : 0);
-}
-// Simulate a shove: returns landing tile, chain victims, hazard arithmetic.
-function simulateShove(state, attacker, target, dir, pushTiles) {
-  let x = target.x, y = target.y, chain = [], bounce = 0, pondCarry = 0;
-  const occupied = (cx, cy, self) => state.units.find(u => u.alive && u !== self && u.x === cx && u.y === cy);
-  for (let step = 0; step < pushTiles; step++) {
-    const nx = x + dir.x, ny = y + dir.y;
-    if (nx < 0 || ny < 0 || nx >= GRID_W || ny >= GRID_H) { bounce = 4 + barbedBonus(state.boons); break; }
-    const tile = state.tiles.find(t => t.x === nx && t.y === ny);
-    const victim = occupied(nx, ny, target);
-    if (victim && victim.side === 'pest') { chain.push(victim); x = nx; y = ny; continue; }
-    if (victim || (tile && TERRAIN[tile.type].blocks && tile.type !== 'wall')) break;
-    if (tile && tile.type === 'wall') { bounce = 4 + barbedBonus(state.boons); break; }
+export function shoveDistanceTiles(boons) { return 1 + (boons.longhaft || 0); }
+export function critChanceFor(boons) { return BASE_CRIT_15 + (boons.keen || 0) * 10; }
+
+// Where a shove sends the defender, and what it lands in.
+export function shoveDestination(state, attacker, defender) {
+  const dx = Math.sign(defender.x - attacker.x), dy = Math.sign(defender.y - attacker.y);
+  const dist = shoveDistanceTiles(state.boons);
+  let x = defender.x, y = defender.y, collision = null;
+  for (let i = 0; i < dist; i++) {
+    const nx = x + dx, ny = y + dy;
+    if (!inBoard(nx, ny)) { collision = 'wall'; break; }
+    const occ = unitAt(state.units, nx, ny);
+    if (occ && occ.id !== defender.id) { collision = occ; break; }
+    if (blocksMovement(state.board[ny][nx])) { collision = state.board[ny][nx]; x = nx; y = ny; break; }
     x = nx; y = ny;
-    if (tile && tile.type === 'pond') { // current carries +1 tile downstream
-      const cx = x + dir.x, cy = y + dir.y;
-      if (cx >= 0 && cx < GRID_W && cy >= 0 && cy < GRID_H && !occupied(cx, cy, target)) { x = cx; y = cy; pondCarry = 1; }
-    }
+    // A pest snags in the first hazard it enters — Long Haft reaches deeper
+    // beds, it never pushes a pest clean through the thorns.
+    if (hazardDamageFor(state.board[y][x], state.boons) > 0) break;
   }
-  const landing = state.tiles.find(t => t.x === x && t.y === y);
-  const weak = landing && landing.type === 'thorns' ? (target.weakThorns || 1) : 1;
-  const hazard = hazardValue(landing ? landing.type : 'soil', state.boons, target.marked) * weak;
-  const chainDamage = chain.length * (2 + (state.boons.chainLinks || 0));
-  return { landX: x, landY: y, landingType: landing ? landing.type : 'soil',
-           chain, chainDamage, bounce, pondCarry, hazard, weak };
+  return { x, y, collision, terrain: inBoard(x, y) ? state.board[y][x] : 'wall' };
 }
-function forecastShove(state, attacker, target, ability) {
-  const dir = { x: Math.sign(target.x - attacker.x), y: Math.sign(target.y - attacker.y) };
-  if (dir.x && dir.y) dir.y = 0;
-  const push = attacker.shoveTiles + (state.boons.longHaft || 0) + (ability.id === 'longLunge' ? 1 : 0);
-  const sim = simulateShove(state, attacker, target, dir, push);
-  const hit = hitChance(state, attacker, target);
-  const crit = critChance(state);
-  const hitDamage = attacker.atk + (ability.id === 'shoulderCheck' ? 2 : 0);
-  const critSpike = Math.round((hitDamage + sim.hazard) * 0.5); // crit spikes hazard too
-  const total = hitDamage + sim.chainDamage + sim.bounce + sim.hazard;
-  const counter = sim.landX === target.x && sim.landY === target.y ? target.atk : 0;
-  return { dir, push, sim, hit, crit, hitDamage, critSpike, total,
-           critTotal: total + critSpike, lethal: total >= target.hp, counter,
-           phaseWindow: bossPhaseWindow(target) };
+
+// The full forecast arithmetic shown on the cover: DMG + THORNS = total.
+export function shoveIntoThornsForecast(state, attacker, defender, card) {
+  const flank = flankCheck(attacker, defender, state.units);
+  const hit = Math.max(5, Math.min(100, BASE_HIT_85 + (flank ? FLANK_BONUS_PLUS_15 : 0) +
+    terrainHitModifier(state.board[attacker.y][attacker.x], state.board[defender.y][defender.x])));
+  const crit = critChanceFor(state.boons);
+  const dest = card.kind === 'shove' ? shoveDestination(state, attacker, defender) : null;
+  let hazard = 0, hazardName = '';
+  if (dest) {
+    const raw = hazardDamageFor(dest.terrain, state.boons);
+    if (raw) { hazard = raw * (defender.side === 'pest' ? ALL_PESTS_WEAK_THORNS_X2 : 1); hazardName = TERRAIN[dest.terrain].name; }
+    if (dest.collision) { hazard += 4; hazardName = hazardName || 'COLLISION'; }
+  }
+  const dmg = card.kind === 'heal' || card.kind === 'guard' || card.kind === 'dash' || card.kind === 'plant' || card.kind === 'rally'
+    ? 0
+    : card.kind === 'strike' || card.kind === 'pin' ? card.power
+    : attacker.atk + (card.power || 0);
+  const total = dmg + hazard;
+  return {
+    attacker, defender, card, hit, crit, flank, high: state.board[attacker.y][attacker.x] === 'high',
+    dmg, hazard, hazardName, total, dest,
+    lethal: total >= defender.hp, counter: !dest || dest.x !== defender.x || dest.y !== defender.y ? 0 : defender.atk,
+    weakThorns: hazard > 0 && defender.side === 'pest',
+    bossWindow: bossPhaseTwoCheck(defender),
+    sumLine: hazard ? 'DMG ' + dmg + ' + ' + hazardName + ' ' + hazard + ' = ' + total : 'DMG ' + dmg,
+  };
 }
-function applyShove(state, attacker, target, ability, rng) {
-  const f = forecastShove(state, attacker, target, ability);
-  shoveCountTotal++;
-  const events = [];
-  if (rng() * 100 >= f.hit.total) { events.push({ type: 'miss', unit: target }); return { f, events }; }
-  const crit = rng() * 100 < f.crit;
-  target.x = f.sim.landX; target.y = f.sim.landY;
-  let damage = f.hitDamage + f.sim.chainDamage + f.sim.bounce + f.sim.hazard + (crit ? f.critSpike : 0);
-  target.hp -= damage;
-  hazardDamageTotal += f.sim.hazard + f.sim.bounce + (crit ? Math.round(f.sim.hazard * 0.5) : 0);
-  f.sim.chain.forEach(v => { v.hp -= 2 + (state.boons.chainLinks || 0); if (v.hp <= 0) killUnit(state, v, events); });
-  if (f.sim.chain.length) chainBest = Math.max(chainBest, f.sim.chain.length + 1);
-  events.push({ type: crit ? 'critShove' : 'shove', unit: target, damage, hazard: f.sim.hazard, chain: f.sim.chain.length });
-  if (target.hp <= 0) killUnit(state, target, events);
-  else if (bossPhaseWindow(target)) { target.phaseTwoDone = true; events.push({ type: 'bossPhase', unit: target }); }
-  return { f, events, crit };
+
+export function gradeSCheck(result) {
+  if (result.sproutsAlive === result.sproutsTotal && result.deaths === 0 && result.rounds <= 5) return 'S';
+  if (result.sproutsAlive >= 2 && result.deaths === 0) return 'A';
+  if (result.sproutsAlive >= 1) return 'B';
+  return 'C';
 }
-function pinSnare(state, attacker, target) {
-  target.pinnedRounds = 1 + (state.boons.pinMastery || 0);
-  const tile = state.tiles.find(t => t.x === target.x && t.y === target.y);
-  const hazard = hazardValue(tile.type, state.boons, target.marked) * (tile.type === 'thorns' ? (target.weakThorns || 1) : 1);
-  return { pinned: true, hazardPerRound: hazard, escapeBlocked: escapeRoutesBlocked(state, target) };
+export function hazardDamageWinsShare(hazard, weapon) {
+  const t = hazard + weapon;
+  return t ? Math.round(hazard / t * 100) : 0;
 }
-function hazardTick(state, unit) {
-  const tile = state.tiles.find(t => t.x === unit.x && t.y === unit.y);
-  const dmg = hazardValue(tile.type, state.boons, unit.marked) * (tile.type === 'thorns' ? (unit.weakThorns || 1) : 1);
-  if (dmg > 0) { unit.hp -= dmg; hazardDamageTotal += dmg; }
-  return dmg;
+export function snapshotForUndo(state) {
+  return JSON.stringify({ units: state.units, board: state.board, round: state.round,
+    hazard: state.hazard, shoves: state.shoves, log: state.log, sprouts: state.sprouts });
 }
-function killUnit(state, unit, events) {
-  unit.alive = false; unit.hp = 0;
-  const tile = state.tiles.find(t => t.x === unit.x && t.y === unit.y);
-  if (tile && tile.type === 'thorns') thornSpreadOnDeath(state, unit.x, unit.y);
-  events.push({ type: 'death', unit });
-}
-function gradeStage(state) {
-  const sproutsAlive = state.sprouts.filter(s => s.hp > 0).length;
-  const shrineAlive = !state.shrine || state.shrine.hp > 0;
-  const deaths = state.units.filter(u => u.side === 'hero' && !u.alive).length;
-  let score = sproutsAlive * 30 + (shrineAlive ? 10 : 0) - deaths * 25 +
-    Math.min(20, hazardDamageTotal / 5) - Math.max(0, state.round - state.parRounds) * 4;
-  const grade = score >= 95 ? 'S' : score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 50 ? 'C' : 'D';
-  return { grade, score: Math.round(score), sproutsAlive, shrineAlive, deaths };
+export function restoreUndo(state, snap) {
+  const s = JSON.parse(snap);
+  Object.assign(state, s);
+  return state;
 }
