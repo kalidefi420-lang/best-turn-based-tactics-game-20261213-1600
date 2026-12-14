@@ -1,67 +1,88 @@
-// Sproutguard v3 — terrain.js
-// Terrain IS the weapon. A shove that ends in a hazard tile deals the
-// tile's hazard damage on top of the attack; a shove blocked by a wall
-// slams the pest into it. Raised beds give high ground (+5 hit, +1 range),
-// hedges give cover (-20 hit against whoever stands in them). The legend
-// strip under the board prints these numbers every frame:
-//   THORNS +4 · POND +3 · WALL +2 · HEDGE -20 HIT · HIGH +5 HIT
-
-export const boardCols = 12;
-export const boardRows = 9;
+// terrain.js — tile kinds, hazard values, and the combo rules that make
+// the ground itself the weapon: thorn beds, pond current, wall bounce,
+// thorn-spread. Every number the forecast prints comes from here.
 
 export const TERRAIN = {
-  grass:  { key: 'grass',  label: 'GRASS',  hazard: 0, cover: 0,  highGround: false, blocking: false, passable: true },
-  thorns: { key: 'thorns', label: 'THORNS', hazard: 4, cover: 0,  highGround: false, blocking: false, passable: true },
-  pond:   { key: 'pond',   label: 'POND',   hazard: 3, cover: 0,  highGround: false, blocking: false, passable: true },
-  wall:   { key: 'wall',   label: 'WALL',   hazard: 2, cover: 0,  highGround: false, blocking: true,  passable: false },
-  hedge:  { key: 'hedge',  label: 'HEDGE',  hazard: 0, cover: 20, highGround: false, blocking: false, passable: true },
-  high:   { key: 'high',   label: 'HIGH',   hazard: 0, cover: 0,  highGround: true,  blocking: false, passable: true },
-  sprout: { key: 'sprout', label: 'SPROUT', hazard: 0, cover: 0,  highGround: false, blocking: true,  passable: false },
-  shrine: { key: 'shrine', label: 'SHRINE', hazard: 0, cover: 0,  highGround: false, blocking: true,  passable: false },
+  soil:   { name: 'Soil bed',    glyph: '.', hazard: 0, height: 6,  passable: true,  blurb: 'Raised bed. Safe footing.' },
+  high:   { name: 'High bed',    glyph: '^', hazard: 0, height: 16, passable: true,  blurb: 'Terraced bed: +5 hit, +1 shove damage from above.' },
+  thorns: { name: 'Thorn bed',   glyph: 'T', hazard: 4, height: 8,  passable: true,  blurb: 'Brambles bite anything shoved in.' },
+  pond:   { name: 'Pond',        glyph: '~', hazard: 3, height: 2,  passable: true,  blurb: 'Cold water, and the current carries +1 tile east.' },
+  hedge:  { name: 'Hedge',       glyph: '#', hazard: 2, height: 20, passable: false, blurb: 'Solid hedge: bounce damage, cover for neighbours.' },
+  stone:  { name: 'Stone wall',  glyph: 'W', hazard: 2, height: 22, passable: false, blurb: 'Old garden wall: bounce damage.' },
+  sprout: { name: 'Sprout',      glyph: 'S', hazard: 0, height: 8,  passable: false, blurb: 'Protect every sprout. Pests chew them.' },
+  shrine: { name: 'Shrine',      glyph: '*', hazard: 0, height: 18, passable: false, blurb: 'The garden shrine. Hold the beds around it.' },
 };
 
-// Layout glyphs used by maps.js stage strings.
-export const GLYPH_TO_TERRAIN = {
-  '.': 'grass', T: 'thorns', P: 'pond', W: 'wall',
-  H: 'hedge', '^': 'high', S: 'sprout', R: 'shrine',
-};
+export const GLYPH_TO_TERRAIN = Object.fromEntries(
+  Object.entries(TERRAIN).map(([key, t]) => [t.glyph, key]),
+);
 
-export function terrainAt(grid, x, y) {
-  if (y < 0 || y >= boardRows || x < 0 || x >= boardCols) return TERRAIN.wall;
-  return TERRAIN[grid[y][x]] || TERRAIN.grass;
+export const HIGH_GROUND_HIT_BONUS = 5;
+export const HIGH_GROUND_DAMAGE_BONUS = 1;
+export const FLANK_HIT_BONUS = 15;
+export const HEDGE_COVER_HIT_PENALTY = 20;
+export const BASE_HIT_CHANCE = 85;
+export const BASE_CRIT_CHANCE = 10;
+export const CHAIN_COLLISION_DAMAGE = 2;
+export const POND_CURRENT = { dx: 1, dy: 0, label: 'current carries +1 east' };
+
+export function terrainAt(board, x, y) {
+  if (x < 0 || y < 0 || x >= board.cols || y >= board.rows) return 'stone';
+  return board.tiles[y][x];
 }
 
-export function isHazardTile(grid, x, y) {
-  return terrainAt(grid, x, y).hazard > 0;
+export function isPassable(board, x, y) {
+  return TERRAIN[terrainAt(board, x, y)].passable;
 }
 
-// Hazard damage a pest takes when a shove ends on (or slams into) a tile.
-// Barbed Beds stacks add +1 each; a boss weak to thorns takes thorn
-// hazard multiplied (thornWeaknessMultiplier lives in combat.js, this is
-// the tile side of the same arithmetic).
-export function hazardDamageForTile(grid, x, y, hazardBonus) {
-  const t = terrainAt(grid, x, y);
-  if (t.hazard <= 0) return 0;
-  return t.hazard + (hazardBonus || 0);
+export function hazardBaseFor(kind) {
+  return TERRAIN[kind] ? TERRAIN[kind].hazard : 0;
 }
 
-export function coverPenaltyAt(grid, x, y) {
-  return terrainAt(grid, x, y).cover;
+// Barbed Beds stacks add +1 to every hazard, every shove, all run long.
+export function hazardDamageFor(kind, boons, victim) {
+  const base = hazardBaseFor(kind);
+  if (base === 0) return 0;
+  let dmg = base + (boons.barbedBeds || 0);
+  if (victim && victim.weakThorns && kind === 'thorns') dmg *= 2;
+  if (victim && victim.weakPond && kind === 'pond') dmg *= 2;
+  return dmg;
 }
 
-export function isHighGroundAt(grid, x, y) {
-  return terrainAt(grid, x, y).highGround;
+export function hazardLabel(kind, boons, victim) {
+  const dmg = hazardDamageFor(kind, boons, victim);
+  if (dmg === 0) return '';
+  const weak = (victim && victim.weakThorns && kind === 'thorns')
+    || (victim && victim.weakPond && kind === 'pond');
+  const names = { thorns: 'THORNS', pond: 'POND', hedge: 'HEDGE BOUNCE', stone: 'WALL BOUNCE' };
+  return `${names[kind] || kind.toUpperCase()}${weak ? ' (WEAK x2)' : ''}`;
 }
 
-// Legend shows the arithmetic, not just the base: with Barbed Beds
-// stacked the tiles read +6/+5/+4, so the legend reads "+6 (4+2)".
-export function legendEntries(hazardBonus) {
-  const bonus = hazardBonus || 0;
-  const label = (name, base) => (bonus > 0
-    ? name + ' +' + (base + bonus) + ' (' + base + '+' + bonus + ')'
-    : name + ' +' + base);
+// A pest that dies in the brambles feeds them: one neighbouring soil tile
+// grows fresh thorns. Returns the tile that changed, or null.
+export function thornSpreadTile(board, x, y, occupied) {
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (const [dx, dy] of dirs) {
+    const nx = x + dx, ny = y + dy;
+    if (terrainAt(board, nx, ny) === 'soil' && !occupied(nx, ny)) {
+      board.tiles[ny][nx] = 'thorns';
+      return { x: nx, y: ny };
+    }
+  }
+  return null;
+}
+
+export function adjacentToKind(board, x, y, kind) {
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]]
+    .some(([dx, dy]) => terrainAt(board, x + dx, y + dy) === kind);
+}
+
+export function legendRows(boons) {
   return [
-    label('THORNS', 4), label('POND', 3), label('WALL', 2),
-    'HEDGE -20 HIT', 'HIGH +5 HIT', 'DANGER = REACH',
+    ['thorns', `THORNS ${4 + boons.barbedBeds}`],
+    ['pond', `POND ${3 + boons.barbedBeds} →`],
+    ['hedge', `BOUNCE ${2 + boons.barbedBeds}`],
+    ['high', 'HIGH +5'],
+    ['sprout', 'SPROUT'],
   ];
 }

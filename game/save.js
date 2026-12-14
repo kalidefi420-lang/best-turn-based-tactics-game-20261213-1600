@@ -1,56 +1,56 @@
-// Sproutguard v3 — save.js
-// Campaign persistence: stage reached, squad picks, stacked boons,
-// ascension tier. localStorage when available, in-memory otherwise
-// (headless screenshots and file:// both stay error-free). Ascension
-// 1-3 unlocks after a full 24-stage clear: pests gain HP/ATK, hazard
-// tiles pay double score, Grade S demands more hazard damage.
+// save.js — campaign persistence: stage progress, boon stacks, ascension
+// unlocks, best grades. Guarded so the game still runs where storage is
+// unavailable (file://, sandboxed frames).
 
-import { emptyBoonStacks } from './abilities.js';
-import { idealSquadIds } from './units.js';
-
-export const SAVE_KEY = 'sproutguard-v3-campaign';
-export const maxAscensionTier = 3;
+const SAVE_KEY = 'sproutguard-v4-campaign';
 
 export function defaultCampaign() {
   return {
-    stageIndex: 0,
-    squadIds: [...idealSquadIds],
-    boons: emptyBoonStacks(),
-    ascensionTier: 0,
-    stagesCleared: 0,
-    totalHazardDamage: 0,
-    totalShoves: 0,
+    stage: 0,
+    squad: ['bram', 'mira', 'tomas', 'gus'],
+    boons: { barbedBeds: 0, longHaft: 0, keenPruners: 0, deepRoots: 0, thickRind: 0, swiftBoots: 0 },
+    ascension: 0,
+    ascensionUnlocked: 0,
+    grades: {},
+    hazardLifetime: 0,
+    chainBestLifetime: 0,
   };
 }
 
-let memoryFallback = null;
-
 export function loadCampaign() {
   try {
-    const raw = window.localStorage.getItem(SAVE_KEY);
-    if (raw) return { ...defaultCampaign(), ...JSON.parse(raw) };
-  } catch (err) { /* storage unavailable: fall through */ }
-  return memoryFallback ? { ...memoryFallback } : defaultCampaign();
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return defaultCampaign();
+    const parsed = JSON.parse(raw);
+    return { ...defaultCampaign(), ...parsed, boons: { ...defaultCampaign().boons, ...(parsed.boons || {}) } };
+  } catch {
+    return defaultCampaign();
+  }
 }
 
 export function saveCampaign(campaign) {
-  memoryFallback = { ...campaign };
   try {
-    window.localStorage.setItem(SAVE_KEY, JSON.stringify(campaign));
-  } catch (err) { /* in-memory copy above still holds */ }
+    localStorage.setItem(SAVE_KEY, JSON.stringify(campaign));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-// Apply one draft pick: stacks accumulate, summary is printed on squad.
-export function applyBoonPick(campaign, boonId) {
-  campaign.boons[boonId] = (campaign.boons[boonId] || 0) + 1;
+export function recordStageClear(campaign, stageIndex, grade, stats) {
+  campaign.grades[stageIndex] = grade;
+  campaign.stage = Math.min(29, Math.max(campaign.stage, stageIndex + 1));
+  campaign.hazardLifetime += stats.hazardDamageTotal || 0;
+  campaign.chainBestLifetime = Math.max(campaign.chainBestLifetime, stats.chainBest || 0);
+  if (stageIndex >= 29) {
+    campaign.ascensionUnlocked = Math.min(5, campaign.ascensionUnlocked + 1);
+  }
   saveCampaign(campaign);
-  return campaign.boons;
+  return campaign;
 }
 
-export function ascensionTier(campaign) {
-  return Math.min(maxAscensionTier, campaign.ascensionTier || 0);
-}
-
-export function ascensionPestScale(tier) {
-  return { hpScale: 1 + tier * 0.25, atkBonus: tier, hazardScoreMultiplier: 1 + tier };
+export function resetCampaign() {
+  const fresh = defaultCampaign();
+  saveCampaign(fresh);
+  return fresh;
 }

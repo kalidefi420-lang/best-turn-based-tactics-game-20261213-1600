@@ -1,85 +1,109 @@
-// Sproutguard v3 — ai.js
-// Pest brains, telegraphed. At the end of every round each pest declares
-// its intent — damage number and target name, shown as a red !badge on
-// the board and in the battle log ("MOTHER GNAW telegraphs !5 on
-// SPROUT"). When the pest phase runs, pests do exactly what they said,
-// unless you shoved them out of range, snared them, or killed them.
-// One pest is sometimes left alive on purpose as setup bait: its intent
-// is weak, its body is a flank anchor for the boss shove.
+// ai.js — pest brains with perfect telegraphing. Every pest declares its
+// intent (target + damage) before the player commits, then executes it:
+// march on the nearest sprout or hero, chew what it reaches. Rooted pests
+// skip, marked pests glow, traps and slicks punish the march.
 
-import { manhattan, stepToward } from './pathfinding.js';
+import { reachableTiles, manhattan, nearestOf, key } from './pathfinding.js';
+import { applyDamage } from './combat.js';
 
-export const intentBadgePrefix = '!';
-
-// Nearest living hero or sprout/shrine the pest can threaten.
 export function telegraphedIntent(state, pest) {
-  const targets = [];
-  for (const hero of state.heroes) {
-    if (hero.hp > 0) targets.push({ name: hero.name, x: hero.x, y: hero.y, unit: hero, kind: 'hero' });
+  if (pest.hp <= 0) return null;
+  if (pest.rooted > 0) return { kind: 'rooted', label: 'ROOTED', target: null, damage: 0 };
+  const heroes = state.units.filter((u) => u.side === 'hero' && u.hp > 0);
+  const sprouts = state.board.sprouts.filter((s) => s.hp > 0);
+  const heroNear = nearestOf(pest, heroes);
+  const sproutNear = nearestOf(pest, sprouts);
+  // Sprout-hungry kinds prefer sprouts unless a hero is much closer.
+  const sproutHungry = ['snail', 'ant', 'grub', 'cater'].includes(pest.defId);
+  let target = heroNear;
+  let targetKind = 'hero';
+  if (sproutNear && (sproutHungry || !heroNear
+    || manhattan(pest, sproutNear) <= manhattan(pest, heroNear))) {
+    target = sproutNear;
+    targetKind = 'sprout';
   }
-  for (const sprout of state.sprouts) {
-    if (sprout.hp > 0) targets.push({ name: 'SPROUT', x: sprout.x, y: sprout.y, sprout, kind: 'sprout' });
-  }
-  if (state.shrine && state.shrine.hp > 0) {
-    targets.push({ name: 'SHRINE', x: state.shrine.x, y: state.shrine.y, sprout: state.shrine, kind: 'shrine' });
-  }
-  if (!targets.length) return { damage: pest.atk, targetName: '—', target: null };
-  // Bosses hunt the objective; small pests hunt whoever is close.
-  targets.sort((a, b) => {
-    const da = manhattan(pest.x, pest.y, a.x, a.y) - (pest.boss && a.kind !== 'hero' ? 3 : 0);
-    const db = manhattan(pest.x, pest.y, b.x, b.y) - (pest.boss && b.kind !== 'hero' ? 3 : 0);
-    return da - db;
-  });
-  const target = targets[0];
-  return { damage: pest.atk, targetName: target.name, target };
+  if (!target) return { kind: 'wander', label: 'WANDERS', target: null, damage: 0 };
+  const dist = manhattan(pest, target);
+  const canReach = dist <= pest.move + 1;
+  const name = targetKind === 'sprout' ? 'SPROUT' : target.name.toUpperCase();
+  return {
+    kind: canReach ? 'attack' : 'march',
+    target, targetKind, damage: pest.atk,
+    label: canReach ? `HITS ${name} ${pest.atk}` : `MARCHES TO ${name}`,
+  };
 }
 
-export function refreshAllIntents(state) {
-  for (const pest of state.pests) {
-    if (pest.hp > 0) pest.intent = telegraphedIntent(state, pest);
+export function refreshIntents(state) {
+  for (const pest of state.units.filter((u) => u.side === 'pest')) {
+    pest.intent = telegraphedIntent(state, pest);
   }
 }
 
-// Run one pest's activation: move toward its telegraphed target (unless
-// snared), then strike if in range. Returns log lines + hit events so
-// main.js can spawn damage pops and shake.
-export function runPestActivation(state, pest) {
+function stepToward(state, pest, target) {
+  const reach = reachableTiles(state.board, state.units, pest, pest.move);
+  let best = { x: pest.x, y: pest.y };
+  let bestScore = manhattan(pest, target);
+  for (const k of reach.keys()) {
+    const [x, y] = k.split(',').map(Number);
+    const score = manhattan({ x, y }, target);
+    if (score < bestScore) { bestScore = score; best = { x, y }; }
+  }
+  pest.x = best.x;
+  pest.y = best.y;
+}
+
+export function enemyPhase(state) {
   const events = [];
-  if (pest.hp <= 0) return events;
-  if (!pest.intent || !pest.intent.target) pest.intent = telegraphedIntent(state, pest);
-  const target = pest.intent.target;
-  if (pest.snared > 0) {
-    events.push({ type: 'log', text: pest.name + ' is snared — cannot move' });
-    pest.snared -= 1;
-  } else if (manhattan(pest.x, pest.y, target.x, target.y) > pest.range) {
-    const dest = stepToward(state.grid, state.allUnits(), pest, target.x, target.y, pest.mov);
-    pest.x = dest.x; pest.y = dest.y;
-  }
-  if (manhattan(pest.x, pest.y, target.x, target.y) <= pest.range) {
-    const damage = pest.intent.damage;
-    if (target.unit) {
-      target.unit.hp -= damage;
-      events.push({ type: 'hit', x: target.x, y: target.y, amount: damage, text: pest.name + ' hits ' + target.name + ' for ' + damage });
-      if (target.unit.hp <= 0) {
-        state.heroDeaths += 1;
-        events.push({ type: 'log', text: target.name + ' is DOWN!' });
-      }
-    } else if (target.sprout) {
-      target.sprout.hp -= damage;
-      events.push({ type: 'hit', x: target.x, y: target.y, amount: damage, text: pest.name + ' chews ' + target.name + ' for ' + damage });
-      if (target.sprout.hp <= 0) events.push({ type: 'log', text: target.name + ' destroyed!' });
+  const pests = state.units.filter((u) => u.side === 'pest' && u.hp > 0);
+  for (const pest of pests) {
+    if (pest.hp <= 0) continue;
+    if (pest.rooted > 0) {
+      pest.rooted--;
+      events.push(`${pest.name} is rooted`);
+      continue;
     }
-  } else {
-    events.push({ type: 'log', text: pest.name + ' lunges short of ' + target.name });
+    const intent = telegraphedIntent(state, pest);
+    if (!intent || !intent.target) continue;
+    if (manhattan(pest, intent.target) > 1) stepToward(state, pest, intent.target);
+    // Traps and slicks punish the march.
+    const trapIdx = state.traps.findIndex((t) => t.x === pest.x && t.y === pest.y);
+    if (trapIdx >= 0) {
+      const trap = state.traps.splice(trapIdx, 1)[0];
+      applyDamage(state, pest, trap.power, 'spring trap', events);
+      if (pest.hp <= 0) continue;
+    }
+    const slick = state.slicks.find((s) => s.x === pest.x && s.y === pest.y);
+    if (slick) {
+      const nx = pest.x + 1;
+      if (!state.units.some((u) => u.hp > 0 && u.x === nx && u.y === pest.y)) {
+        pest.x = nx;
+        events.push(`${pest.name} slides on the slick`);
+      }
+    }
+    if (manhattan(pest, intent.target) === 1) {
+      if (intent.targetKind === 'sprout') {
+        intent.target.hp = Math.max(0, intent.target.hp - pest.atk);
+        events.push(`${pest.name} chews a sprout for ${pest.atk}`);
+      } else if (intent.target.hp > 0) {
+        applyDamage(state, intent.target, pest.atk, 'bite', events);
+      }
+    }
   }
+  refreshIntents(state);
   return events;
 }
 
-export function runEnemyPhase(state) {
-  const events = [];
-  for (const pest of state.pests) {
-    events.push(...runPestActivation(state, pest));
+export function dangerZoneTiles(state) {
+  const danger = new Set();
+  for (const pest of state.units.filter((u) => u.side === 'pest' && u.hp > 0 && !u.rooted)) {
+    danger.add(key(pest.x, pest.y));
+    const reach = reachableTiles(state.board, state.units, pest, pest.move);
+    for (const k of reach.keys()) {
+      const [x, y] = k.split(',').map(Number);
+      danger.add(k);
+      danger.add(key(x + 1, y)); danger.add(key(x - 1, y));
+      danger.add(key(x, y + 1)); danger.add(key(x, y - 1));
+    }
   }
-  refreshAllIntents(state);
-  return events;
+  return danger;
 }

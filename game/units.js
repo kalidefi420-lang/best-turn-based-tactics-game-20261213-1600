@@ -1,64 +1,56 @@
-// Sproutguard v3 — units.js
-// The 16-hero roster. Every hero is a garden vegetable with one squad job:
-// SHOVE heroes push pests into hazard terrain, SETUP heroes pin and mark
-// targets so the shove lands, SUPPORT heroes heal and buff, WALL heroes
-// hold the sprout line with big bodies, FLEX heroes bring mobility/control
-// from the bench. Role tags are shown huge on the squad screen because the
-// whole build identity is "who shoves, who sets up, who keeps them alive".
+// units.js — the twenty veggie heroes of the Sproutguard. Four deploy per
+// stage; the rest are bench flex. Roles are the build identity: SHOVE
+// pushes pests into hazards, SETUP marks and roots, SUPPORT heals and
+// rallies, WALL holds the bed line. Each hero carries two abilities
+// (see abilities.js), a silhouette shape, a tool, and portrait colours.
 
-export const ROLE_SHOVE = 'SHOVE';
-export const ROLE_SETUP = 'SETUP';
-export const ROLE_SUPPORT = 'SUPPORT';
-export const ROLE_WALL = 'WALL';
-export const ROLE_FLEX = 'FLEX';
+export const ROLES = {
+  SHOVE:   { color: '#e4572e', blurb: 'Pushes pests into thorns, ponds and walls.' },
+  SETUP:   { color: '#7b5ea7', blurb: 'Marks, roots and lines up the perfect angle.' },
+  SUPPORT: { color: '#2e9e6b', blurb: 'Heals, shields and rallies the squad.' },
+  WALL:    { color: '#3a6ea5', blurb: 'Big body. Holds the bed, eats the counter.' },
+};
 
-export const heroCount = 16;
-export const squadSize = 4;
-
-// shape: sprite silhouette family drawn by art.js (carrot, pea, onion, ...)
-// weapon: tool drawn in hand (lance, bow, sword, maul, staff, shield, ...)
-export const HERO_ROSTER = [
-  { id: 'bram',  name: 'BRAM',  species: 'Carrot Lancer',    role: ROLE_SHOVE,   hp: 22, atk: 3, mov: 4, range: 1, crit: 15, shape: 'carrot',   weapon: 'lance',  body: '#e8762c', dark: '#b34d12', leaf: '#2e7d32' },
-  { id: 'mira',  name: 'MIRA',  species: 'Pea Archer',       role: ROLE_SETUP,   hp: 16, atk: 3, mov: 4, range: 3, crit: 20, shape: 'pea',      weapon: 'bow',    body: '#58a83c', dark: '#356b22', leaf: '#7ac74f' },
-  { id: 'tomas', name: 'TOMAS', species: 'Onion Knight',     role: ROLE_SUPPORT, hp: 26, atk: 4, mov: 3, range: 1, crit: 10, shape: 'onion',    weapon: 'sword',  body: '#f2e3c2', dark: '#c9a86a', leaf: '#4c9a4c' },
-  { id: 'gus',   name: 'GUS',   species: 'Pumpkin Brute',    role: ROLE_WALL,    hp: 32, atk: 5, mov: 3, range: 1, crit: 10, shape: 'pumpkin',  weapon: 'maul',   body: '#e08a1e', dark: '#a35d0c', leaf: '#33691e' },
-  { id: 'poppy', name: 'POPPY', species: 'Mushroom Medic',   role: ROLE_SUPPORT, hp: 18, atk: 2, mov: 4, range: 2, crit: 10, shape: 'mushroom', weapon: 'staff',  body: '#d9534f', dark: '#9c322e', leaf: '#f5e6c8' },
-  { id: 'otto',  name: 'OTTO',  species: 'Potato Warden',    role: ROLE_WALL,    hp: 30, atk: 3, mov: 3, range: 1, crit: 5,  shape: 'potato',   weapon: 'shield', body: '#c69a5e', dark: '#8f6a38', leaf: '#558b2f' },
-  { id: 'rhea',  name: 'RHEA',  species: 'Rhubarb Rider',    role: ROLE_FLEX,    tag: 'MOBILITY', hp: 24, atk: 4, mov: 6, range: 1, crit: 15, shape: 'rhubarb', weapon: 'lance', body: '#c73e5e', dark: '#8e2440', leaf: '#43a047' },
-  { id: 'ivy',   name: 'IVY',   species: 'Ivy Assassin',     role: ROLE_FLEX,    tag: 'CONTROL',  hp: 17, atk: 4, mov: 5, range: 1, crit: 30, shape: 'pea',     weapon: 'sword', body: '#2e8b6e', dark: '#1b5c47', leaf: '#66bb6a' },
-  { id: 'king',  name: 'KING',  species: 'Cabbage Monarch',  role: ROLE_FLEX,    tag: 'CONTROL',  hp: 28, atk: 4, mov: 3, range: 2, crit: 10, shape: 'cabbage',  weapon: 'staff',  body: '#7cb342', dark: '#4e7a24', leaf: '#aed581' },
-  { id: 'sol',   name: 'SOL',   species: 'Sunflower Sage',   role: ROLE_FLEX,    tag: 'SUPPORT',  hp: 19, atk: 4, mov: 4, range: 3, crit: 15, shape: 'sunflower', weapon: 'staff', body: '#f4c542', dark: '#b8860b', leaf: '#558b2f' },
-  { id: 'wren',  name: 'WREN',  species: 'Garlic Duelist',   role: ROLE_SHOVE,   hp: 18, atk: 3, mov: 5, range: 1, crit: 25, shape: 'onion',    weapon: 'sword',  body: '#efe9dc', dark: '#b8ab90', leaf: '#6a9a4f' },
-  { id: 'bea',   name: 'BEA',   species: 'Beetroot Hexer',   role: ROLE_SETUP,   hp: 17, atk: 4, mov: 4, range: 3, crit: 15, shape: 'beet',     weapon: 'staff',  body: '#a4133c', dark: '#6d0c28', leaf: '#388e3c' },
-  { id: 'cob',   name: 'COB',   species: 'Corn Cannoneer',   role: ROLE_SETUP,   hp: 20, atk: 4, mov: 3, range: 4, crit: 10, shape: 'corn',     weapon: 'maul',   body: '#f2d13d', dark: '#c19a12', leaf: '#43a047' },
-  { id: 'fern',  name: 'FERN',  species: 'Fern Scout',       role: ROLE_FLEX,    tag: 'MOBILITY', hp: 16, atk: 3, mov: 6, range: 2, crit: 20, shape: 'pea',     weapon: 'bow',    body: '#3f9e63', dark: '#256b40', leaf: '#81c784' },
-  { id: 'nils',  name: 'NILS',  species: 'Turnip Tinker',    role: ROLE_SUPPORT, hp: 20, atk: 3, mov: 4, range: 2, crit: 10, shape: 'turnip',   weapon: 'maul',   body: '#e8dff0', dark: '#9b7ebd', leaf: '#4c9a4c' },
-  { id: 'uma',   name: 'UMA',   species: 'Aubergine Oracle', role: ROLE_SETUP,   hp: 18, atk: 5, mov: 4, range: 3, crit: 20, shape: 'beet',     weapon: 'staff',  body: '#6a3d9a', dark: '#45246b', leaf: '#388e3c' },
+// shape: cone | pod | bulb | cap | ribbed | oval | leafy | root
+// tool:  lance | bow | staff | shield | hammer | dagger | banner | sling
+export const HEROES = [
+  { id: 'bram',  name: 'Bram',  kind: 'Carrot Lancer',    role: 'SHOVE',   hp: 16, atk: 3, move: 4, range: 1, shape: 'cone',   tool: 'lance',  body: '#f07f2e', trim: '#3f9e4d', skin: '#ffd9a8', abilities: ['longLunge', 'thornToss'] },
+  { id: 'mira',  name: 'Mira',  kind: 'Pea Archer',       role: 'SETUP',   hp: 11, atk: 2, move: 4, range: 3, shape: 'pod',    tool: 'bow',    body: '#69b455', trim: '#2e7d46', skin: '#ffe3b3', abilities: ['markShot', 'rootArrow'] },
+  { id: 'tomas', name: 'Tomas', kind: 'Onion Knight',     role: 'SUPPORT', hp: 15, atk: 2, move: 3, range: 1, shape: 'bulb',   tool: 'banner', body: '#e8dcc3', trim: '#b08968', skin: '#ffd9a8', abilities: ['rallyBanner', 'layerShield'] },
+  { id: 'poppy', name: 'Poppy', kind: 'Mushroom Medic',   role: 'SUPPORT', hp: 11, atk: 1, move: 4, range: 2, shape: 'cap',    tool: 'staff',  body: '#f3ead8', trim: '#c0392b', skin: '#ffe3b3', abilities: ['sporeHeal', 'dewdrop'] },
+  { id: 'gus',   name: 'Gus',   kind: 'Pumpkin Brute',    role: 'WALL',    hp: 24, atk: 3, move: 3, range: 1, shape: 'ribbed', tool: 'hammer', body: '#e67e22', trim: '#7a4a21', skin: '#ffd9a8', abilities: ['bellyShove', 'rindGuard'] },
+  { id: 'otto',  name: 'Otto',  kind: 'Potato Warden',    role: 'WALL',    hp: 22, atk: 2, move: 3, range: 1, shape: 'oval',   tool: 'shield', body: '#c9a06c', trim: '#8a6d3b', skin: '#ffe3b3', abilities: ['tuberWall', 'earthSlam'] },
+  { id: 'rhea',  name: 'Rhea',  kind: 'Radish Runner',    role: 'SHOVE',   hp: 12, atk: 2, move: 6, range: 1, shape: 'root',   tool: 'dagger', body: '#e8e3d8', trim: '#d94f70', skin: '#ffd9a8', abilities: ['dashShove', 'quickPrune'] },
+  { id: 'ivy',   name: 'Ivy',   kind: 'Kale Warden',      role: 'SETUP',   hp: 13, atk: 2, move: 4, range: 2, shape: 'leafy',  tool: 'staff',  body: '#3e7d4e', trim: '#8fd0a0', skin: '#ffe3b3', abilities: ['vinePull', 'thornSeed'] },
+  { id: 'king',  name: 'King',  kind: 'Corn King',        role: 'WALL',    hp: 20, atk: 3, move: 3, range: 1, shape: 'oval',   tool: 'banner', body: '#f2c14e', trim: '#3f9e4d', skin: '#ffd9a8', abilities: ['royalDecree', 'kernelBurst'] },
+  { id: 'sol',   name: 'Sol',   kind: 'Sunflower Sage',   role: 'SUPPORT', hp: 12, atk: 2, move: 3, range: 2, shape: 'leafy',  tool: 'staff',  body: '#7a4a21', trim: '#f2c14e', skin: '#ffe3b3', abilities: ['sunMend', 'solarMark'] },
+  { id: 'basil', name: 'Basil', kind: 'Basil Duelist',    role: 'SHOVE',   hp: 13, atk: 3, move: 5, range: 1, shape: 'leafy',  tool: 'dagger', body: '#4caf6d', trim: '#1e5c38', skin: '#ffd9a8', abilities: ['feintShove', 'leafStep'] },
+  { id: 'clove', name: 'Clove', kind: 'Garlic Paladin',   role: 'WALL',    hp: 19, atk: 2, move: 3, range: 1, shape: 'bulb',   tool: 'shield', body: '#f5efe0', trim: '#c9b896', skin: '#ffe3b3', abilities: ['wardAura', 'cloveBash'] },
+  { id: 'fern',  name: 'Fern',  kind: 'Fern Scout',       role: 'SETUP',   hp: 11, atk: 2, move: 6, range: 2, shape: 'leafy',  tool: 'sling',  body: '#2e8b6e', trim: '#a8e0c0', skin: '#ffd9a8', abilities: ['sporeMark', 'snareSeed'] },
+  { id: 'huck',  name: 'Huck',  kind: 'Huckleberry Rogue',role: 'SHOVE',   hp: 12, atk: 3, move: 5, range: 1, shape: 'ribbed', tool: 'dagger', body: '#5b4a8a', trim: '#3a2f5e', skin: '#ffe3b3', abilities: ['suckerShove', 'berryBomb'] },
+  { id: 'mabel', name: 'Mabel', kind: 'Beetroot Matron',  role: 'SUPPORT', hp: 14, atk: 2, move: 3, range: 2, shape: 'root',   tool: 'staff',  body: '#a63d5c', trim: '#3f9e4d', skin: '#ffd9a8', abilities: ['beetBroth', 'rootBlessing'] },
+  { id: 'nils',  name: 'Nils',  kind: 'Turnip Tinker',    role: 'SETUP',   hp: 12, atk: 2, move: 4, range: 2, shape: 'bulb',   tool: 'sling',  body: '#efe6d0', trim: '#9b7ec8', skin: '#ffe3b3', abilities: ['springTrap', 'oilSlick'] },
+  { id: 'opal',  name: 'Opal',  kind: 'Cabbage Oracle',   role: 'SUPPORT', hp: 12, atk: 1, move: 3, range: 2, shape: 'leafy',  tool: 'staff',  body: '#9fd08a', trim: '#4e7d3a', skin: '#ffd9a8', abilities: ['foresight', 'leafVeil'] },
+  { id: 'pike',  name: 'Pike',  kind: 'Parsnip Pikeman',  role: 'SHOVE',   hp: 14, atk: 3, move: 4, range: 2, shape: 'cone',   tool: 'lance',  body: '#eadfc0', trim: '#b08968', skin: '#ffe3b3', abilities: ['pikePush', 'braceWall'] },
+  { id: 'wren',  name: 'Wren',  kind: 'Chard Skirmisher', role: 'SETUP',   hp: 12, atk: 2, move: 5, range: 2, shape: 'leafy',  tool: 'bow',    body: '#3f9e4d', trim: '#e4572e', skin: '#ffd9a8', abilities: ['pinningShot', 'gustStep'] },
+  { id: 'yara',  name: 'Yara',  kind: 'Yam Bruiser',      role: 'WALL',    hp: 21, atk: 3, move: 3, range: 1, shape: 'oval',   tool: 'hammer', body: '#b5651d', trim: '#6e3f14', skin: '#ffe3b3', abilities: ['yamSlam', 'starchSkin'] },
 ];
 
-export function heroById(id) {
-  return HERO_ROSTER.find((h) => h.id === id) || HERO_ROSTER[0];
+export const HERO_BY_ID = Object.fromEntries(HEROES.map((h) => [h.id, h]));
+export const DEFAULT_SQUAD = ['bram', 'mira', 'tomas', 'gus'];
+export const BENCH_FLEX = ['rhea', 'ivy', 'king', 'sol'];
+
+export function heroCounts() {
+  return { heroes: HEROES.length, roles: Object.keys(ROLES).length };
 }
 
-// The ideal four the squad screen leads with: one of each job.
-export const idealSquadIds = ['bram', 'mira', 'tomas', 'gus'];
-export const benchFlexIds = ['rhea', 'ivy', 'king', 'sol'];
-
-export function makeHeroInstance(heroId, x, y) {
-  const base = heroById(heroId);
+export function makeHero(id, x, y) {
+  const def = HERO_BY_ID[id];
   return {
-    uid: 'hero-' + heroId, kind: 'hero', refId: heroId,
-    name: base.name, species: base.species, role: base.role,
-    x, y, hp: base.hp, maxHp: base.hp, atk: base.atk, mov: base.mov,
-    range: base.range, crit: base.crit, acted: false, moved: false,
-    boss: false, weakThorns: 1, intent: null, snared: 0, marked: 0,
+    side: 'hero', defId: id, name: def.name, kind: def.kind, role: def.role,
+    x, y, hp: def.hp, maxHp: def.hp, atk: def.atk, move: def.move, range: def.range,
+    shape: def.shape, tool: def.tool, body: def.body, trim: def.trim, skin: def.skin,
+    abilities: def.abilities, cooldowns: {}, shield: 0, moved: false, acted: false,
+    marked: 0, rooted: 0,
   };
-}
-
-export function roleTagline(role) {
-  if (role === ROLE_SHOVE) return 'frontline shove';
-  if (role === ROLE_SETUP) return 'ranged setup';
-  if (role === ROLE_SUPPORT) return 'heal + flank';
-  if (role === ROLE_WALL) return 'big body';
-  return 'bench flex';
 }

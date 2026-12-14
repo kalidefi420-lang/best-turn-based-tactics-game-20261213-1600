@@ -1,52 +1,47 @@
-// Sproutguard v3 — enemies.js
-// 16 pest kinds, 4 of them bosses. Bosses are WEAK TO THORNS x2: their
-// huge bodies tear worse in the beds, which is exactly why the cover
-// forecast reads "3 + THORNS 12 = 15 LETHAL" — hazard damage, multiplied,
-// is how a 3-attack carrot kills a 34-HP boss. Every pest telegraphs its
-// next hit (intent damage + target) a full round ahead: perfect
-// information, the tactics promise. You lose to angles, never to surprises.
+// enemies.js — twenty pest kinds, six of them bosses. Every pest telegraphs
+// its intent before it moves (see ai.js). Bosses carry a terrain weakness:
+// shove the boss into the thing it fears and hazard damage doubles.
 
-export const pestKindCount = 16;
-export const bossCount = 4;
-
-// shape: sprite family in art.js. weakThorns: hazard multiplier in thorns.
-export const PEST_KINDS = [
-  { id: 'aphid',    name: 'APHID',    hp: 8,  atk: 2, mov: 3, range: 1, shape: 'aphid',   body: '#7fae2e', dark: '#4c6b16', boss: false, weakThorns: 1 },
-  { id: 'mite',     name: 'MITE',     hp: 6,  atk: 2, mov: 4, range: 1, shape: 'mite',    body: '#c0392b', dark: '#7b241c', boss: false, weakThorns: 1 },
-  { id: 'slug',     name: 'SLUGGO',   hp: 14, atk: 3, mov: 2, range: 1, shape: 'slug',    body: '#9aa860', dark: '#626e38', boss: false, weakThorns: 1 },
-  { id: 'wasp',     name: 'WASP',     hp: 9,  atk: 3, mov: 4, range: 1, shape: 'wasp',    body: '#e6b800', dark: '#2b2b2b', boss: false, weakThorns: 1 },
-  { id: 'cater',    name: 'CATERPILLAR', hp: 11, atk: 3, mov: 2, range: 1, shape: 'caterpillar', body: '#4caf50', dark: '#2e6b30', boss: false, weakThorns: 1 },
-  { id: 'gnaw',     name: 'GNAW',     hp: 12, atk: 3, mov: 3, range: 1, shape: 'gnaw',    body: '#5d4037', dark: '#33231d', boss: false, weakThorns: 1 },
-  { id: 'spitter',  name: 'SPITTER',  hp: 9,  atk: 3, mov: 3, range: 3, shape: 'spitter', body: '#26a69a', dark: '#14665e', boss: false, weakThorns: 1 },
-  { id: 'beetle',   name: 'BEETLE',   hp: 16, atk: 4, mov: 2, range: 1, shape: 'gnaw',    body: '#37474f', dark: '#1c262b', boss: false, weakThorns: 1 },
-  { id: 'moth',     name: 'MOTH',     hp: 10, atk: 3, mov: 4, range: 2, shape: 'moth',    body: '#b39ddb', dark: '#6a4c93', boss: false, weakThorns: 1 },
-  { id: 'snail',    name: 'SNAIL',    hp: 18, atk: 2, mov: 2, range: 1, shape: 'slug',    body: '#d7a05a', dark: '#8f6224', boss: false, weakThorns: 1 },
-  { id: 'hopper',   name: 'HOPPER',   hp: 10, atk: 4, mov: 5, range: 1, shape: 'aphid',   body: '#66bb6a', dark: '#35703a', boss: false, weakThorns: 1 },
-  { id: 'tick',     name: 'TICK',     hp: 7,  atk: 4, mov: 3, range: 1, shape: 'mite',    body: '#8e44ad', dark: '#55246b', boss: false, weakThorns: 1 },
-  { id: 'mother-gnaw',  name: 'MOTHER GNAW',  hp: 34, atk: 5, mov: 3, range: 1, shape: 'gnaw',  body: '#6d2b1f', dark: '#3d150d', boss: true, weakThorns: 2, title: 'WEAK: THORNS x2' },
-  { id: 'elder-slug',   name: 'ELDER SLUG',   hp: 40, atk: 4, mov: 2, range: 1, shape: 'slug',  body: '#7d8c4a', dark: '#47522a', boss: true, weakThorns: 2, title: 'WEAK: THORNS x2' },
-  { id: 'queen-wasp',   name: 'QUEEN WASP',   hp: 30, atk: 6, mov: 4, range: 1, shape: 'wasp',  body: '#f0a500', dark: '#26221a', boss: true, weakThorns: 2, title: 'WEAK: THORNS x2' },
-  { id: 'king-locust',  name: 'KING LOCUST',  hp: 36, atk: 5, mov: 4, range: 1, shape: 'aphid', body: '#8a6d1f', dark: '#54400e', boss: true, weakThorns: 2, title: 'WEAK: THORNS x2' },
+export const PESTS = [
+  { id: 'aphid',    name: 'Aphid',          hp: 6,  atk: 2, move: 3, shape: 'beetle', body: '#8fbf4d', trim: '#4e7d2a', blurb: 'Swarm fodder. Chains beautifully.' },
+  { id: 'beetle',   name: 'Beetle',         hp: 10, atk: 3, move: 3, shape: 'beetle', body: '#5b4a8a', trim: '#2f2650', blurb: 'Armoured shell, soft in thorns.' },
+  { id: 'snail',    name: 'Snail',          hp: 12, atk: 2, move: 2, shape: 'snail',  body: '#d9b380', trim: '#a63d5c', blurb: 'Slow, heavy, chews sprouts.' },
+  { id: 'slug',     name: 'Slug',           hp: 8,  atk: 2, move: 2, shape: 'slug',   body: '#b8c46a', trim: '#7d8a3a', blurb: 'Leaves a slick trail.' },
+  { id: 'cater',    name: 'Caterpillar',    hp: 9,  atk: 3, move: 3, shape: 'cater',  body: '#69b455', trim: '#e4572e', blurb: 'Many legs, one appetite.' },
+  { id: 'moth',     name: 'Moth',           hp: 7,  atk: 3, move: 4, shape: 'moth',   body: '#d8c9a3', trim: '#8a6d3b', blurb: 'Flutters over hedges.' },
+  { id: 'wasp',     name: 'Wasp',           hp: 8,  atk: 4, move: 4, shape: 'wasp',   body: '#f2c14e', trim: '#3a2f1a', blurb: 'Fast sting, fragile wings.' },
+  { id: 'ant',      name: 'Ant Soldier',    hp: 9,  atk: 3, move: 4, shape: 'ant',    body: '#a63d2a', trim: '#5e2015', blurb: 'Marches straight at sprouts.' },
+  { id: 'mite',     name: 'Mite',           hp: 5,  atk: 2, move: 4, shape: 'beetle', body: '#c0392b', trim: '#6e1a12', blurb: 'Tiny. Chain-shove ammunition.' },
+  { id: 'earwig',   name: 'Earwig',         hp: 10, atk: 4, move: 3, shape: 'cater',  body: '#7a4a21', trim: '#3f2610', blurb: 'Pincers first, questions never.' },
+  { id: 'weevil',   name: 'Weevil',         hp: 11, atk: 3, move: 3, shape: 'beetle', body: '#6e7f8a', trim: '#39434a', blurb: 'Long snout, longer grudges.' },
+  { id: 'grub',     name: 'Grub',           hp: 13, atk: 3, move: 2, shape: 'slug',   body: '#e8dcc3', trim: '#b08968', blurb: 'Fat, slow, sprout-hungry.' },
+  { id: 'locust',   name: 'Locust',         hp: 9,  atk: 4, move: 5, shape: 'wasp',   body: '#8a9a3a', trim: '#4e5c1e', blurb: 'Leaps the whole bed.' },
+  { id: 'spider',   name: 'Garden Spider',  hp: 10, atk: 4, move: 4, shape: 'spider', body: '#4a4a5e', trim: '#22222e', blurb: 'Waits by the hedge.' },
+  { id: 'bossVex',  name: 'VEXA, Thornmother',   hp: 34, atk: 5, move: 3, shape: 'spider', body: '#6e1a3a', trim: '#e4572e', boss: true, weakThorns: true, blurb: 'BOSS · WEAK: THORNS x2' },
+  { id: 'bossMire', name: 'MIRE, Pond Tyrant',   hp: 38, atk: 5, move: 2, shape: 'slug',   body: '#2a5e6e', trim: '#7fd0d8', boss: true, weakPond: true, blurb: 'BOSS · WEAK: POND x2' },
+  { id: 'bossHorn', name: 'HORNFALL, Beetle King', hp: 42, atk: 6, move: 3, shape: 'beetle', body: '#3a2f5e', trim: '#f2c14e', boss: true, weakThorns: true, blurb: 'BOSS · WEAK: THORNS x2' },
+  { id: 'bossSilk', name: 'SILK, Moth Matriarch', hp: 30, atk: 5, move: 4, shape: 'moth',   body: '#8a6d9e', trim: '#e8d8f0', boss: true, weakPond: true, blurb: 'BOSS · WEAK: POND x2' },
+  { id: 'bossGnaw', name: 'GNAW, Root Eater',    hp: 40, atk: 6, move: 2, shape: 'cater',  body: '#5e3a1a', trim: '#e4572e', boss: true, weakThorns: true, blurb: 'BOSS · WEAK: THORNS x2' },
+  { id: 'bossWasp', name: 'VESPER, Wasp Queen',  hp: 36, atk: 6, move: 4, shape: 'wasp',   body: '#8a6d1a', trim: '#2a1f05', boss: true, weakPond: true, blurb: 'BOSS · WEAK: POND x2' },
 ];
 
-export function pestKindById(id) {
-  return PEST_KINDS.find((p) => p.id === id) || PEST_KINDS[0];
+export const PEST_BY_ID = Object.fromEntries(PESTS.map((p) => [p.id, p]));
+export const BOSS_IDS = PESTS.filter((p) => p.boss).map((p) => p.id);
+
+export function pestCounts() {
+  return { pests: PESTS.length, bosses: BOSS_IDS.length };
 }
 
-let pestSerial = 0;
-export function makePestInstance(kindId, x, y, hpScale) {
-  const base = pestKindById(kindId);
-  pestSerial += 1;
-  const hp = Math.round(base.hp * (hpScale || 1));
+export function makePest(id, x, y, ascension = 0) {
+  const def = PEST_BY_ID[id];
+  const hpBonus = ascension * (def.boss ? 4 : 2);
   return {
-    uid: 'pest-' + kindId + '-' + pestSerial, kind: 'pest', refId: kindId,
-    name: base.name, species: base.boss ? 'BOSS' : 'PEST', role: 'PEST',
-    x, y, hp, maxHp: hp, atk: base.atk, mov: base.mov, range: base.range,
-    crit: 5, acted: false, moved: false, boss: base.boss,
-    weakThorns: base.weakThorns, intent: null, snared: 0, marked: 0,
+    side: 'pest', defId: id, name: def.name, kind: def.blurb, role: def.boss ? 'BOSS' : 'PEST',
+    x, y, hp: def.hp + hpBonus, maxHp: def.hp + hpBonus,
+    atk: def.atk + Math.floor(ascension / 2), move: def.move, range: 1,
+    shape: def.shape, body: def.body, trim: def.trim, boss: !!def.boss,
+    weakThorns: !!def.weakThorns, weakPond: !!def.weakPond,
+    shield: 0, moved: false, acted: false, marked: 0, rooted: 0,
+    intent: null,
   };
-}
-
-export function isBossKind(kindId) {
-  return pestKindById(kindId).boss;
 }
