@@ -145,6 +145,28 @@ function drawTile(tile) {
   const even = (tile.x + tile.y) % 2 === 0;
   ctx.fillStyle = even ? '#79b657' : '#6cab4e';
   ctx.fillRect(x, y, TILE, TILE);
+  // Textured soil: furrows, grass tufts and speckles, seeded per tile so the
+  // board reads as a worked garden bed, not flat green.
+  const seed = (tile.x * 31 + tile.y * 57) % 13;
+  ctx.strokeStyle = 'rgba(46,90,40,0.35)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  for (let f = 0; f < 3; f++) {
+    ctx.beginPath();
+    ctx.moveTo(x + 8, y + 20 + f * 22 + (seed % 5));
+    ctx.quadraticCurveTo(x + TILE / 2, y + 14 + f * 22, x + TILE - 8, y + 20 + f * 22);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(30,80,34,0.65)'; ctx.lineWidth = 2.5;
+  for (let gI = 0; gI < 4; gI++) {
+    const gx = x + 12 + ((seed * 17 + gI * 23) % 56), gy = y + 16 + ((seed * 11 + gI * 19) % 52);
+    ctx.beginPath();
+    ctx.moveTo(gx, gy); ctx.lineTo(gx - 4, gy - 9);
+    ctx.moveTo(gx + 3, gy); ctx.lineTo(gx + 4, gy - 11);
+    ctx.moveTo(gx + 6, gy); ctx.lineTo(gx + 10, gy - 8);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(255,250,220,0.5)';
+  for (let sI = 0; sI < 3; sI++)
+    ctx.fillRect(x + 10 + ((seed * 29 + sI * 31) % 60), y + 10 + ((seed * 13 + sI * 27) % 60), 3, 3);
   ctx.strokeStyle = 'rgba(23,48,28,0.35)'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, TILE - 2, TILE - 2);
   const cx = x + TILE / 2, cy = y + TILE / 2;
   if (tile.type === 'thorns') {
@@ -262,11 +284,12 @@ function drawBoard() {
   }
   S.popups.forEach(p => popupText(ctx, p.str, p.x, p.y, 27, p.colour));
   if (S.banner) {
-    ctx.font = '900 30px "Trebuchet MS", Verdana, sans-serif';
-    const w = ctx.measureText(S.banner).width + 48;
-    ctx.fillStyle = RED; rr(ctx, 416 - w / 2, 72, w, 50, 14); ctx.fill();
+    // Banner sits over the empty top beds, clear of every unit.
+    ctx.font = '900 27px "Trebuchet MS", Verdana, sans-serif';
+    const w = ctx.measureText(S.banner).width + 44;
+    ctx.fillStyle = RED; rr(ctx, 330 - w / 2, 70, w, 46, 14); ctx.fill();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.5; ctx.stroke();
-    text(ctx, S.banner, 416, 98, 30, '#fff', 'center', 900);
+    text(ctx, S.banner, 330, 94, 27, '#fff', 'center', 900);
   }
 }
 
@@ -279,15 +302,15 @@ function addButton(x, y, w, h, label, fill, action, size) {
 }
 function drawTurnOrder(x, y, w) {
   panel(ctx, x, y, w, 74, '#175c31', '#2e7d4f');
-  text(ctx, 'TURN ORDER', x + 14, y + 18, 17, '#bfe3c8', 'left', 900);
+  text(ctx, 'TURN ORDER', x + 14, y + 16, 16, '#bfe3c8', 'left', 900);
+  // Name + HP chips, two rows, like a tactics initiative tracker.
   const order = S.units.filter(u => u.alive).slice(0, 8);
   order.forEach((u, i) => {
-    const cx = x + 34 + i * 52;
-    ctx.fillStyle = u.side === 'hero' ? '#fdf6df' : '#f3d9d9';
-    rr(ctx, cx - 23, y + 30, 46, 38, 9); ctx.fill();
-    if (S.selected === u) { ctx.strokeStyle = GOLD; ctx.lineWidth = 3.5; ctx.stroke(); }
-    if (u.side === 'hero') drawHeroUnit(ctx, cx, y + 50, 15, u); else drawPestUnit(ctx, cx, y + 50, 14, u);
-    text(ctx, String(Math.max(0, u.hp)), cx, y + 80 - 16, 1, '#0000', 'center', 900);
+    const cx = x + 12 + (i % 4) * 106, cy = y + 28 + Math.floor(i / 4) * 24;
+    ctx.fillStyle = u.side === 'hero' ? '#2e7d4f' : '#7a1e1e';
+    rr(ctx, cx, cy, 100, 21, 7); ctx.fill();
+    if (S.selected === u) { ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.stroke(); }
+    text(ctx, u.name.split(',')[0].slice(0, 8) + ' ' + Math.max(0, u.hp), cx + 50, cy + 11, 15, '#fff', 'center', 900);
   });
 }
 function drawForecast(x, y, w) {
@@ -313,12 +336,12 @@ function drawForecast(x, y, w) {
     text(ctx, 'HIT ' + f.hit.total + '%', x + 16, y + 128, 36, '#1e5a8e', 'left', 900);
     text(ctx, 'CRIT ' + f.crit + '% +' + f.critSpike, x + 196, y + 128, 30, RED, 'left', 900);
     text(ctx, 'BASE 85 · FLANK +' + f.hit.flank + ' · HIGH +' + f.hit.high +
-      (f.phaseWindow ? ' · PHASE II OPEN' : ''), x + 16, y + 156, 18, '#5a6a5a', 'left', 800);
-    const parts = ['DMG ' + f.hitDamage];
+      (f.phaseWindow ? ' · PHASE II' : ''), x + 16, y + 156, 17, '#5a6a5a', 'left', 800);
+    const parts = ['HIT ' + f.hitDamage];
     if (f.sim.chainDamage) parts.push('CHAIN ' + f.sim.chainDamage);
     if (f.sim.bounce) parts.push('BOUNCE ' + f.sim.bounce);
     if (f.sim.hazard) parts.push('THORNS ' + f.sim.hazard);
-    text(ctx, parts.join(' + ') + ' = ' + f.total + (f.lethal ? ' LETHAL' : ''), x + 16, y + 182, 22,
+    text(ctx, parts.join(' + ') + ' = ' + f.total + (f.lethal ? ' LETHAL' : ''), x + 16, y + 182, 21,
          f.lethal ? RED : INK, 'left', 900);
     if (f.sim.chain.length) badge(ctx, 'CHAIN x' + (f.sim.chain.length + 1), x + w - 128, y + 8, '#5a3d99', '#fff', 19);
   } else if (S.ability.kind === 'pin') {
@@ -340,15 +363,14 @@ function drawAbilityCards(x, y, w) {
     ctx.fillStyle = active ? '#ffe9a8' : CREAM; rr(ctx, cx, y, cw, 92, 12); ctx.fill();
     ctx.strokeStyle = active ? RED : '#8e7a4a'; ctx.lineWidth = active ? 4 : 2.5; ctx.stroke();
     ctx.fillStyle = RED; rr(ctx, cx, y, cw, 34, 12); ctx.fill(); ctx.fillRect(cx, y + 22, cw, 12);
-    text(ctx, ab.name, cx + 9, y + 18, 17, '#fff', 'left', 900);
+    text(ctx, ab.name + ' · ' + ab.ap + 'AP', cx + cw / 2, y + 18, 16, '#fff', 'center', 900);
     const words = ab.blurb.split(' '); let line = '', ly = y + 50;
-    ctx.font = '700 15px "Trebuchet MS", Verdana, sans-serif';
+    ctx.font = '700 14px "Trebuchet MS", Verdana, sans-serif';
     words.forEach(word => {
-      if (ctx.measureText(line + word).width > cw - 16) { text(ctx, line, cx + 9, ly, 15, INK, 'left', 700); line = ''; ly += 17; }
+      if (ctx.measureText(line + word).width > cw - 18) { text(ctx, line.trim(), cx + 9, ly, 14, INK, 'left', 700); line = ''; ly += 16; }
       line += word + ' ';
     });
-    if (ly < y + 86) text(ctx, line, cx + 9, ly, 15, INK, 'left', 700);
-    badge(ctx, ab.ap + ' AP', cx + cw - 58, y + 5, GOLD, INK, 13);
+    if (ly < y + 88) text(ctx, line.trim(), cx + 9, ly, 14, INK, 'left', 700);
     S.buttons.push({ x: cx, y, w: cw, h: 92, action: () => { S.ability = ab; S.forecastTarget = null; } });
   });
 }
@@ -375,7 +397,7 @@ function drawBattle() {
     ' · BARBED x' + (S.boons.barbedBeds || 0), x + 14, 592, 20, '#bfe3c8', 'left', 800);
   panel(ctx, x, 618, w, 88, '#0d2f1a', '#2e7d4f');
   text(ctx, 'BATTLE LOG', x + 14, 634, 16, '#8fce6a', 'left', 900);
-  S.log.slice(-3).forEach((line, i) => text(ctx, line.length > 54 ? line.slice(0, 53) + '…' : line, x + 14, 656 + i * 21, 16.5, '#e8f5e9', 'left', 700));
+  S.log.slice(-3).forEach((line, i) => text(ctx, line.length > 47 ? line.slice(0, 46) + '…' : line, x + 14, 656 + i * 21, 15.5, '#e8f5e9', 'left', 700));
   legendFooter(ctx, S.boons);
   // Buttons row over footer right side.
   const bw = 104;
@@ -385,7 +407,7 @@ function drawBattle() {
   addButton(x + (bw + 6) * 3, 714, bw, 40, 'END TURN', RED, endTurn, 20);
   addButton(x, 760, bw, 34, 'MAP', '#1e5a8e', () => { S.screen = 'map'; }, 18);
   addButton(x + bw + 6, 760, bw, 34, 'RESTART', '#5a6a5a', () => startStage(S.stageIndex, S.ascension, S.squadIds, S.boons), 18);
-  text(ctx, 'Stage ' + (S.stageIndex + 1) + '/30 · ' + STAGE_NAMES[S.stageIndex], x + (bw + 6) * 2, 777, 19, '#bfe3c8', 'left', 800);
+  text(ctx, 'Stage ' + (S.stageIndex + 1) + '/30', x + (bw + 6) * 2, 777, 19, '#bfe3c8', 'left', 800);
 }
 
 // ---- squad + boons screen ---------------------------------------------------
@@ -422,9 +444,9 @@ function drawSquad() {
   });
   const biome = stageBook[S.stageIndex].biome;
   const squads = specialistSquads[biome] || specialistSquads.thornwall;
-  text(ctx, 'SPECIALIST SQUADS FOR ' + biome.toUpperCase() + ' (2–3 per biome / boss):  ' +
-    squads.map(sq => sq.map(id => heroById(id).name).join('+')).join('   ·   '),
-    18, 504, 17.5, '#bfe3c8', 'left', 800);
+  text(ctx, 'SPECIALIST SQUADS (' + biome.toUpperCase() + '): ' +
+    squads.map(sq => sq.map(id => heroById(id).name).join('+')).join('  ·  '),
+    18, 504, 19, '#bfe3c8', 'left', 800);
   text(ctx, S.drafting ? 'CHOOSE A BOON — draft priority: Barbed Beds > Long Haft > Keen Pruners' : 'BOON STACK',
        18, 540, 30, GOLD, 'left', 900);
   text(ctx, 'STACKED: THORNS +' + barbedBonus(S.boons) + ' · SHOVE +' + (S.boons.longHaft || 0) +
@@ -452,7 +474,7 @@ function drawSquad() {
   allPestKinds.slice(0, 8).concat(bossKinds).forEach((p, i) => {
     const cx = 300 + i * 68;
     drawPestUnit(ctx, cx, 696, p.boss ? 24 : 20, p);
-    text(ctx, p.name.split(',')[0].split(' ').pop(), cx, 736, 13, '#bfe3c8', 'center', 800);
+    text(ctx, p.name.split(',')[0].split(' ').pop(), cx, 738, 15, '#bfe3c8', 'center', 800);
   });
   addButton(1050, 722, 212, 52, S.drafting ? 'PICK A BOON ↑' : 'BACK TO BATTLE', '#2e7d4f',
             () => { if (!S.drafting) S.screen = 'battle'; }, 21);
@@ -521,8 +543,7 @@ function drawMap() {
     ctx.strokeStyle = current ? '#fff' : '#0d2f1a'; ctx.lineWidth = current ? 5 : 3; ctx.stroke();
     text(ctx, String(i + 1), x, y + 1, 26, '#fff', 'center', 900);
     if (boss) text(ctx, 'BOSS', x, y + 56, 16, '#ff9a9a', 'center', 900);
-    if (done) text(ctx, '★★★', x, y - 48, 19, GOLD, 'center', 900);
-    text(ctx, BIOMES[Math.floor(i / 6)].toUpperCase(), x, y + (boss ? 76 : 52), 13, '#8fce6a', 'center', 800);
+    if (done) text(ctx, '★★★', x, y - 48, 20, GOLD, 'center', 900);
     S.buttons.push({ x: x - 40, y: y - 40, w: 80, h: 80, action: () => startStage(i, S.ascension, S.squadIds, S.boons) });
   }
   text(ctx, 'ASCENSION', 18, 606, 28, GOLD, 'left', 900);
@@ -619,11 +640,12 @@ function stagedBoard() {
   startStage(29, 4, startingSquadIds, { barbedBeds: 3, longHaft: 1, keenPruners: 1 });
   S.tiles.forEach(t => { t.type = 'soil'; });
   const set = (x, y, type) => { S.tiles[y * GRID_W + x].type = type; };
-  [[8, 3], [8, 2], [8, 4], [7, 1], [6, 6], [4, 6], [9, 6], [5, 0], [9, 0]].forEach(([x, y]) => set(x, y, 'thorns'));
-  [[6, 0], [3, 6], [8, 7]].forEach(([x, y]) => set(x, y, 'pond'));
-  [[6, 2], [3, 2], [6, 5], [1, 5]].forEach(([x, y]) => set(x, y, 'hedge'));
-  [[4, 3], [2, 1], [2, 6]].forEach(([x, y]) => set(x, y, 'high'));
-  [[9, 3], [7, 7]].forEach(([x, y]) => set(x, y, 'wall'));
+  [[8, 3], [8, 2], [8, 4], [7, 1], [6, 6], [4, 6], [9, 6], [5, 0], [9, 0],
+   [1, 0], [3, 5], [9, 5], [2, 7], [6, 1]].forEach(([x, y]) => set(x, y, 'thorns'));
+  [[6, 0], [3, 6], [8, 7], [1, 2], [9, 1]].forEach(([x, y]) => set(x, y, 'pond'));
+  [[6, 2], [3, 2], [6, 5], [1, 5], [4, 0], [7, 6]].forEach(([x, y]) => set(x, y, 'hedge'));
+  [[4, 3], [2, 1], [2, 6], [5, 7], [1, 7]].forEach(([x, y]) => set(x, y, 'high'));
+  [[9, 3], [7, 7], [4, 1], [8, 0]].forEach(([x, y]) => set(x, y, 'wall'));
   S.sprouts = [{ x: 0, y: 1, hp: 14, maxHp: 14 }, { x: 0, y: 4, hp: 14, maxHp: 14 }, { x: 0, y: 6, hp: 14, maxHp: 14 }];
   S.sprouts.forEach(s => set(s.x, s.y, 'sprout'));
   S.shrine = { x: 0, y: 3, hp: 22, maxHp: 22 }; set(0, 3, 'shrine');
@@ -634,10 +656,14 @@ function stagedBoard() {
   const beetle = newUnit(pestById('beetle'), 'pest', 6, 3, 0); beetle.hp = 14;
   const aphid = newUnit(pestById('aphid'), 'pest', 7, 3, 0); aphid.hp = 6;
   const wasp = newUnit(pestById('wasp'), 'pest', 7, 1, 0); wasp.hp = 9; wasp.pinnedRounds = 1;
-  const slug = newUnit(pestById('sluggo'), 'pest', 8, 5, 0); slug.hp = 16;
+  const slug = newUnit(pestById('sluggo'), 'pest', 8, 6, 0); slug.hp = 16;
   const moth = newUnit(pestById('moth'), 'pest', 9, 2, 0); moth.hp = 11;
   const tick = newUnit(pestById('tick'), 'pest', 5, 6, 0); tick.hp = 12;
-  S.units = heroes.concat([boss, beetle, aphid, wasp, slug, moth, tick]);
+  const hopper = newUnit(pestById('hopper'), 'pest', 6, 4, 0); hopper.hp = 13;
+  const spitter = newUnit(pestById('spitter'), 'pest', 9, 4, 0); spitter.hp = 12;
+  const caterpillar = newUnit(pestById('caterpillar'), 'pest', 7, 5, 0); caterpillar.hp = 15;
+  const mite = newUnit(pestById('mite'), 'pest', 3, 3, 0); mite.hp = 10;
+  S.units = heroes.concat([boss, beetle, aphid, wasp, slug, moth, tick, hopper, spitter, caterpillar, mite]);
   heroes.forEach(h => { h.moved = true; });
   S.round = 5; S.selected = heroes[0]; S.ability = abilityBook.shove;
   hazardDamageTotal = 86; shoveCountTotal = 24; chainBest = 3;
@@ -648,9 +674,9 @@ function sceneCover() {
   S.forecastTarget = boss;
   S.banner = 'BOSS SHOVED INTO THORNS';
   S.setupArrows = [[3, 1, 7, 1], [5, 4, 5, 3]];
-  S.log = ['Mira pins WASP in thorns: escape routes blocked.',
-           'Tomas flanks VEXA. Gus body-blocks the shrine lane.',
-           'Bram lines up the chain: boss → beetle → aphid → thorns.'];
+  S.log = ['Mira pins WASP in thorns. Escape blocked.',
+           'Tomas flanks VEXA. Gus blocks shrine lane.',
+           'Chain: boss → beetle → aphid → thorns.'];
 }
 function sceneVictory() {
   const { boss } = stagedBoard();

@@ -36,7 +36,7 @@ function legendFooter(ctx, boons) {
     ['#3a9ed9', 'POND +' + (5 + bb) + ' →'],
     ['#9aa5b1', 'WALL +' + (4 + bb)],
     ['#2e7d32', 'HEDGE -20'],
-    ['#c9b458', 'HIGH +5 HIT'],
+    ['#c9b458', 'HIGH +5'],
   ];
   let x = 22;
   items.forEach(([c, label]) => {
@@ -46,8 +46,8 @@ function legendFooter(ctx, boons) {
     ctx.font = '800 20px "Trebuchet MS", Verdana, sans-serif';
     x += 42 + ctx.measureText(label).width + 16;
   });
-  text(ctx, 'Click hero → move → ability card → click pest to forecast → click again to shove · Z undo · D danger · E end turn · R restart',
-       22, y + 74, 18, '#bfe3c8', 'left', 700);
+  text(ctx, 'Click hero → move → card → pest forecast → click again to shove · Z undo · E end turn',
+       22, y + 74, 17, '#bfe3c8', 'left', 700);
 }
 function hazardMeters(ctx, x, y, w) {
   // The two numbers that are the game: hazard damage and shoves, huge.
