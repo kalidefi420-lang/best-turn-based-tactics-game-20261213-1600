@@ -1,77 +1,65 @@
-// abilities.js — forty hero abilities (two per hero) plus the boon draft
-// that stacks the shove engine between stages. Ability effects resolve by
-// `kind` in combat.js: shove, heal, mark, root, shield, pull, seed, rally,
-// dash, splash, trap, slick. Costs are action points; cooldowns in rounds.
-
-export const ABILITIES = {
-  longLunge:   { name: 'Long Lunge',    kind: 'shove',  cost: 1, cooldown: 2, power: 2, blurb: 'Shove +1 extra tile. Chain it.' },
-  thornToss:   { name: 'Thorn Toss',    kind: 'seed',   cost: 1, cooldown: 3, power: 1, blurb: 'Grow thorns on a soil tile.' },
-  markShot:    { name: 'Mark Shot',     kind: 'mark',   cost: 1, cooldown: 2, power: 2, blurb: 'Marked pest takes +2 hazard.' },
-  rootArrow:   { name: 'Root Arrow',    kind: 'root',   cost: 1, cooldown: 3, power: 1, blurb: 'Root a pest for a round.' },
-  rallyBanner: { name: 'Rally Banner',  kind: 'rally',  cost: 1, cooldown: 3, power: 10, blurb: 'Squad +10 hit this round.' },
-  layerShield: { name: 'Layer Shield',  kind: 'shield', cost: 1, cooldown: 2, power: 4, blurb: 'Shield an ally for 4.' },
-  sporeHeal:   { name: 'Spore Heal',    kind: 'heal',   cost: 1, cooldown: 2, power: 5, blurb: 'Heal an ally for 5.' },
-  dewdrop:     { name: 'Dewdrop',       kind: 'heal',   cost: 1, cooldown: 1, power: 3, blurb: 'Heal an ally for 3.' },
-  bellyShove:  { name: 'Belly Shove',   kind: 'shove',  cost: 1, cooldown: 2, power: 2, blurb: 'Shove every adjacent pest.' },
-  rindGuard:   { name: 'Rind Guard',    kind: 'shield', cost: 1, cooldown: 3, power: 6, blurb: 'Shield self for 6.' },
-  tuberWall:   { name: 'Tuber Wall',    kind: 'shield', cost: 1, cooldown: 2, power: 5, blurb: 'Shield self and neighbours.' },
-  earthSlam:   { name: 'Earth Slam',    kind: 'splash', cost: 1, cooldown: 3, power: 2, blurb: '2 damage to adjacent pests.' },
-  dashShove:   { name: 'Dash Shove',    kind: 'dash',   cost: 1, cooldown: 2, power: 3, blurb: 'Dash 3, then shove.' },
-  quickPrune:  { name: 'Quick Prune',   kind: 'shove',  cost: 1, cooldown: 1, power: 1, blurb: 'A fast extra shove.' },
-  vinePull:    { name: 'Vine Pull',     kind: 'pull',   cost: 1, cooldown: 2, power: 2, blurb: 'Pull a pest 2 tiles closer.' },
-  thornSeed:   { name: 'Thorn Seed',    kind: 'seed',   cost: 1, cooldown: 2, power: 1, blurb: 'Grow thorns on soil.' },
-  royalDecree: { name: 'Royal Decree',  kind: 'rally',  cost: 1, cooldown: 4, power: 15, blurb: 'Squad +15 hit this round.' },
-  kernelBurst: { name: 'Kernel Burst',  kind: 'splash', cost: 1, cooldown: 3, power: 3, blurb: '3 damage around the King.' },
-  sunMend:     { name: 'Sun Mend',      kind: 'heal',   cost: 1, cooldown: 2, power: 6, blurb: 'Heal an ally for 6.' },
-  solarMark:   { name: 'Solar Mark',    kind: 'mark',   cost: 1, cooldown: 2, power: 3, blurb: 'Marked pest takes +3 hazard.' },
-  feintShove:  { name: 'Feint Shove',   kind: 'shove',  cost: 1, cooldown: 2, power: 1, blurb: 'Shove sideways, flank free.' },
-  leafStep:    { name: 'Leaf Step',     kind: 'dash',   cost: 1, cooldown: 2, power: 4, blurb: 'Dash 4 tiles.' },
-  wardAura:    { name: 'Ward Aura',     kind: 'shield', cost: 1, cooldown: 3, power: 3, blurb: 'Shield the whole squad.' },
-  cloveBash:   { name: 'Clove Bash',    kind: 'shove',  cost: 1, cooldown: 2, power: 2, blurb: 'Bash and shove 2 tiles.' },
-  sporeMark:   { name: 'Spore Mark',    kind: 'mark',   cost: 1, cooldown: 1, power: 2, blurb: 'Marked pest takes +2 hazard.' },
-  snareSeed:   { name: 'Snare Seed',    kind: 'root',   cost: 1, cooldown: 3, power: 1, blurb: 'Root a pest for a round.' },
-  suckerShove: { name: 'Sucker Shove',  kind: 'shove',  cost: 1, cooldown: 2, power: 2, blurb: 'Shove from hiding, +crit.' },
-  berryBomb:   { name: 'Berry Bomb',    kind: 'splash', cost: 1, cooldown: 3, power: 3, blurb: 'Splash 3 in a cross.' },
-  beetBroth:   { name: 'Beet Broth',    kind: 'heal',   cost: 1, cooldown: 3, power: 7, blurb: 'Heal an ally for 7.' },
-  rootBlessing:{ name: 'Root Blessing', kind: 'shield', cost: 1, cooldown: 3, power: 5, blurb: 'Shield an ally for 5.' },
-  springTrap:  { name: 'Spring Trap',   kind: 'trap',   cost: 1, cooldown: 3, power: 3, blurb: 'Trap: 3 + shove east.' },
-  oilSlick:    { name: 'Oil Slick',     kind: 'slick',  cost: 1, cooldown: 3, power: 1, blurb: 'Slick tile slides pests +1.' },
-  foresight:   { name: 'Foresight',     kind: 'rally',  cost: 1, cooldown: 3, power: 10, blurb: 'Squad +10 hit this round.' },
-  leafVeil:    { name: 'Leaf Veil',     kind: 'shield', cost: 1, cooldown: 2, power: 4, blurb: 'Shield an ally for 4.' },
-  pikePush:    { name: 'Pike Push',     kind: 'shove',  cost: 1, cooldown: 2, power: 2, blurb: 'Shove from 2 tiles away.' },
-  braceWall:   { name: 'Brace Wall',    kind: 'shield', cost: 1, cooldown: 2, power: 4, blurb: 'Shield self for 4.' },
-  pinningShot: { name: 'Pinning Shot',  kind: 'root',   cost: 1, cooldown: 2, power: 1, blurb: 'Root a pest for a round.' },
-  gustStep:    { name: 'Gust Step',     kind: 'dash',   cost: 1, cooldown: 2, power: 3, blurb: 'Dash 3 tiles.' },
-  yamSlam:     { name: 'Yam Slam',      kind: 'splash', cost: 1, cooldown: 3, power: 3, blurb: '3 damage to adjacent pests.' },
-  starchSkin:  { name: 'Starch Skin',   kind: 'shield', cost: 1, cooldown: 3, power: 6, blurb: 'Shield self for 6.' },
-};
-
-// Boons draft between stages and stack for the whole run. Priority is the
-// build: Barbed Beds scales every shove, Long Haft extends every chain,
-// Keen Pruners sharpens every forecast.
-export const BOONS = {
-  barbedBeds:  { name: 'Barbed Beds',  icon: 'thorns', priority: 1, blurb: 'Thorn / Pond / Bounce +1. Scales every shove you ever make.' },
-  longHaft:    { name: 'Long Haft',    icon: 'lance',  priority: 2, blurb: 'Every shove pushes +1 tile. Longer chains, deeper ponds.' },
-  keenPruners: { name: 'Keen Pruners', icon: 'shears', priority: 3, blurb: '+10% crit on every attack. Forecasts get lethal.' },
-  deepRoots:   { name: 'Deep Roots',   icon: 'root',   priority: 4, blurb: 'Sprouts +2 HP. A little insurance for the beds.' },
-  thickRind:   { name: 'Thick Rind',   icon: 'shield', priority: 5, blurb: 'Squad +2 max HP, healed now.' },
-  swiftBoots:  { name: 'Swift Boots',  icon: 'boot',   priority: 6, blurb: 'Squad +1 move. Angles get easier.' },
-};
-
-export function abilityCount() { return Object.keys(ABILITIES).length; }
-export function boonCount() { return Object.keys(BOONS).length; }
-
-export function emptyBoons() {
-  return { barbedBeds: 0, longHaft: 0, keenPruners: 0, deepRoots: 0, thickRind: 0, swiftBoots: 0 };
+// Sproutguard v5 — forty-one abilities. Every verb either shoves a pest toward a
+// hazard, pins it inside one, or protects a sprout. No defensive boons, ever.
+'use strict';
+const abilityBook = {};
+function defineAbility(id, name, ap, range, kind, blurb) {
+  abilityBook[id] = { id, name, ap, range, kind, blurb };
 }
-
-export function stackedBoonSummary(boons) {
-  const rows = [];
-  if (boons.barbedBeds) rows.push(`THORNS +${boons.barbedBeds} · POND +${boons.barbedBeds} · BOUNCE +${boons.barbedBeds}`);
-  if (boons.longHaft) rows.push(`SHOVE +${boons.longHaft} TILE${boons.longHaft > 1 ? 'S' : ''}`);
-  if (boons.keenPruners) rows.push(`CRIT +${boons.keenPruners * 10}%`);
-  if (boons.deepRoots) rows.push(`SPROUTS +${boons.deepRoots * 2} HP`);
-  if (boons.thickRind) rows.push(`SQUAD +${boons.thickRind * 2} HP`);
-  if (boons.swiftBoots) rows.push(`MOVE +${boons.swiftBoots}`);
-  return rows;
-}
+// Core shove verbs — terrain is the weapon.
+defineAbility('shove', 'Shove', 1, 1, 'shove', 'Push into hazards. Chains through pests.');
+defineAbility('longLunge', 'Long Lunge', 1, 2, 'shove', 'Shove from 2 tiles. +1 push tile.');
+defineAbility('dashShove', 'Dash Shove', 1, 3, 'shove', 'Move then shove in one action.');
+defineAbility('shoulderCheck', 'Shoulder Check', 1, 1, 'shove', 'Heavy shove: +2 damage on impact.');
+defineAbility('pondPush', 'Pond Push', 1, 2, 'shove', 'Shove toward water; current carries +1.');
+defineAbility('bounceShot', 'Bounce Shot', 1, 3, 'shove', 'Ranged shove; wall bounce deals +4.');
+// Setup and pin verbs — hold the target inside the hazard.
+defineAbility('pinSnare', 'Pin Snare', 1, 3, 'pin', 'Pin a pest in place for 1 round. It takes hazard damage again.');
+defineAbility('markThorns', 'Thorn Mark', 1, 3, 'mark', 'Marked pest takes +2 from every hazard.');
+defineAbility('scoutMark', 'Scout Mark', 0, 4, 'mark', 'Reveal intent; +10 hit against it.');
+defineAbility('rootWall', 'Root Wall', 1, 2, 'wall', 'Grow a hedge that blocks escape routes.');
+defineAbility('thornToss', 'Thorn Toss', 1, 3, 'terrain', 'Grow thorns on a soil tile.');
+defineAbility('volley', 'Pea Volley', 1, 3, 'strike', 'Ranged hit; flank bonus applies.');
+// Support verbs — perfect protection is non-negotiable.
+defineAbility('flankCut', 'Flank Cut', 1, 1, 'strike', 'Melee hit; +2 damage from the flank.');
+defineAbility('mendSprout', 'Mend Sprout', 1, 2, 'heal', 'Restore 6 HP to a sprout or the shrine.');
+defineAbility('pureHeal', 'Pure Heal', 1, 3, 'heal', 'Restore 8 HP to an ally.');
+defineAbility('rally', 'Rally', 1, 0, 'buff', 'Squad +5 hit and +5 crit this round.');
+defineAbility('sporeVeil', 'Spore Veil', 1, 2, 'buff', 'Ally takes half damage this round.');
+defineAbility('bodyBlock', 'Body Block', 0, 0, 'wall', 'Stand in the lane: pests must go through you.');
+defineAbility('swapStep', 'Swap Step', 0, 3, 'move', 'Swap places with an ally.');
+// The wider book: twenty-two more verbs unlocked across the campaign.
+[
+  ['hookDrag', 'Hook Drag', 1, 2, 'shove', 'Drag a pest 1 tile toward you, into hazard.'],
+  ['sweepArc', 'Sweep Arc', 2, 1, 'shove', 'Shove every adjacent pest outward.'],
+  ['catapultVine', 'Catapult Vine', 2, 2, 'shove', 'Launch a pest 3 tiles over the beds.'],
+  ['thornLash', 'Thorn Lash', 1, 2, 'pin', 'Pin and drag 1 tile into thorns.'],
+  ['mudTrap', 'Mud Trap', 1, 2, 'pin', 'Pest loses its move next round.'],
+  ['netCanopy', 'Net Canopy', 2, 3, 'pin', 'Pin two adjacent pests at once.'],
+  ['briarSeed', 'Briar Seed', 1, 3, 'terrain', 'Thorns spread to a second tile.'],
+  ['floodGate', 'Flood Gate', 2, 3, 'terrain', 'Turn soil into pond for 2 rounds.'],
+  ['stoneRaise', 'Stone Raise', 1, 2, 'terrain', 'Raise a wall: bounce pests off it.'],
+  ['highBed', 'High Bed', 1, 2, 'terrain', 'Raise a bed: +5 hit from the top.'],
+  ['sunLance', 'Sun Lance', 1, 4, 'strike', 'Long-range hit; crits in daylight.'],
+  ['seedMortar', 'Seed Mortar', 2, 4, 'strike', 'Splash hit that also shoves.'],
+  ['pruneStrike', 'Prune Strike', 1, 1, 'strike', 'Hit; +3 if target stands in hazard.'],
+  ['guardianStance', 'Guardian Stance', 1, 0, 'wall', 'Adjacent sprouts cannot be targeted.'],
+  ['funnelRoots', 'Funnel Roots', 2, 3, 'wall', 'Two hedges funnel pests to thorns.'],
+  ['secondWind', 'Second Wind', 1, 0, 'heal', 'Heal self 6 and refresh move.'],
+  ['dewBlessing', 'Dew Blessing', 1, 3, 'heal', 'Heal ally and cleanse pin.'],
+  ['shrineWard', 'Shrine Ward', 2, 0, 'buff', 'Shrine takes no damage this round.'],
+  ['thornChorus', 'Thorn Chorus', 2, 0, 'buff', 'All hazards +2 this round.'],
+  ['critFocus', 'Crit Focus', 1, 0, 'buff', '+20 crit this round. Crits spike hazards.'],
+  ['tempoStep', 'Tempo Step', 0, 0, 'move', 'Move 2 extra tiles this round.'],
+  ['leapBed', 'Leap Bed', 0, 3, 'move', 'Leap over a bed or hedge.'],
+].forEach(a => defineAbility(a[0], a[1], a[2], a[3], a[4], a[5]));
+const abilityCount = Object.keys(abilityBook).length; // 41
+// Boon draft priority is fixed by doctrine: Barbed Beds first, always.
+const boonDraft = [
+  { id: 'barbedBeds', name: 'BARBED BEDS', priority: 1, text: 'Thorn / pond / wall hazard +2 per stack', sub: 'Stacks to x3: thorns +6 cumulative' },
+  { id: 'longHaft', name: 'LONG HAFT', priority: 2, text: 'Every shove pushes +1 tile', sub: 'Reach the deep thorn beds' },
+  { id: 'keenPruners', name: 'KEEN PRUNERS', priority: 3, text: '+10% crit for the squad', sub: 'Crits spike the hazard too' },
+  { id: 'thornSpread', name: 'THORN SPREAD', priority: 4, text: 'Pests dying in thorns grow new thorns', sub: 'The bed feeds itself' },
+  { id: 'pinMastery', name: 'PIN MASTERY', priority: 5, text: 'Pins last +1 round', sub: 'Hold them in the hazard' },
+  { id: 'chainLinks', name: 'CHAIN LINKS', priority: 6, text: 'Chain shoves deal +1 per link', sub: 'Collisions compound' },
+];
+const boonById = id => boonDraft.find(b => b.id === id);

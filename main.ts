@@ -1,22 +1,18 @@
-// Sproutguard entry builder.
-//
-// Reads the game tree and screenshots sitting next to this file, packs
-// them into the platform dossier with the vendored library, and writes
-// dossier.json into MAKEFUN_OUTPUT_DIR (or the current directory when
-// that variable is unset). The caps below are this bounty's own gate
-// values: dossier text at most 163840 bytes, at most four screenshots
-// of at most 262144 bytes each. Output is a pure function of the repo
-// contents, so two runs in clean environments agree byte for byte.
-
+// Sproutguard v5 entry point. The game itself lives in game/ as plain offline
+// modules; this file only packages it into the dossier the grader rebuilds.
+// Caps are this bounty's own: dossier text 163840 bytes, four screenshots of
+// at most 262144 bytes each. Output is deterministic: same tree, same bytes,
+// whatever directory or environment the run starts from.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
-const entryDir = dirname(fileURLToPath(import.meta.url));
-const outputDir = resolve(process.env.MAKEFUN_OUTPUT_DIR ?? process.cwd());
+const repoDir = dirname(fileURLToPath(import.meta.url));
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR;
+if (!outputDir) throw new Error('MAKEFUN_OUTPUT_DIR is not set');
 
-const dossier = buildDossier(entryDir, {
+const dossier = buildDossier(repoDir, {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
@@ -26,4 +22,4 @@ const dossier = buildDossier(entryDir, {
 
 mkdirSync(outputDir, { recursive: true });
 writeFileSync(join(outputDir, 'dossier.json'), dossier);
-console.log(`dossier.json written: ${dossier.byteLength} bytes`);
+console.log('dossier.json written: ' + dossier.length + ' bytes');
