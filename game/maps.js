@@ -1,106 +1,161 @@
-// Sproutguard v2 — twenty-four campaign stages across four biomes.
-// Each stage declares its objective (rout / defend sprouts / defend shrine /
-// survive), round limit, pest roster and biome; buildStageMap lays terrain
-// deterministically from the stage seed so every run of a stage is identical.
+// Sproutguard v3 — maps.js
+// 24 campaign stages across 4 biomes (meadow, shrine dusk, pondworks,
+// autumn beds), a boss every sixth stage. Every layout is a 12x9 bed
+// built around hazard lanes: thorn beds and ponds sit where a good shove
+// angle ends, hedges and raised beds sit where the shover wants to stand.
+// Objectives rotate: protect the sprouts, defend the shrine, rout the
+// pests before the round limit. Ascension tiers replay the campaign
+// harder (see save.js ascensionPestScale).
 
-import { GRID_W, GRID_H } from './terrain.js';
+import { GLYPH_TO_TERRAIN, boardCols, boardRows } from './terrain.js';
 
-export const STAGE_COUNT = 24;
-export const BIOME_COUNT = 4;
+export const stageCount = 24;
+export const biomeCount = 4;
 
 export const BIOMES = [
-  { id: 'allotment', name: 'SUNNY ALLOTMENT', sky: '#8fd0ff', soilA: '#7ec850', soilB: '#6db83f', frame: '#123d24' },
-  { id: 'pondside',  name: 'PONDSIDE SHRINE', sky: '#7fd4d9', soilA: '#5fb878', soilB: '#4da567', frame: '#0e3540' },
-  { id: 'orchard',   name: 'DUSK ORCHARD',    sky: '#f2b879', soilA: '#8fbf4d', soilB: '#7aa93e', frame: '#3a2a14' },
-  { id: 'glasshouse', name: 'GLASSHOUSE',     sky: '#bfe8d8', soilA: '#69c24a', soilB: '#57ab3c', frame: '#173b2a' },
+  { id: 'meadow',    name: 'MEADOW BEDS',  grassA: '#69a84f', grassB: '#5d9a45', frame: '#123d24' },
+  { id: 'dusk',      name: 'SHRINE DUSK',  grassA: '#7a8a4a', grassB: '#6b7a3e', frame: '#2a2140' },
+  { id: 'pondworks', name: 'PONDWORKS',    grassA: '#5f9e6e', grassB: '#51905f', frame: '#0f3440' },
+  { id: 'autumn',    name: 'AUTUMN BEDS',  grassA: '#9a8a44', grassB: '#8a7a38', frame: '#3d2412' },
 ];
 
-export function biomeById(id) { return BIOMES.find((b) => b.id === id); }
-export function stageByNumber(n) { return STAGES[(n - 1) % STAGE_COUNT]; }
-export function isBossStage(n) { return n % 6 === 0; }
-export function ascensionTier(cleared) { return Math.min(10, Math.floor(cleared / STAGE_COUNT)); }
-export function dailySeedString(date) {
-  return `sproutguard-${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-}
+// Glyphs: . grass  T thorns+4  P pond+3  W wall+2  H hedge cover
+//         ^ high ground  S sprout  R shrine
+export const LAYOUTS = {
+  meadow: [
+    '...H..T.P...',
+    'S....H.P.T..',
+    '..^H.....W..',
+    '....T.P..T..',
+    'S....^.TT...',
+    '...H....T...',
+    '..^.....W...',
+    'S...T..P....',
+    '....T...P.T.',
+  ],
+  dusk: [
+    '..H..P..T...',
+    'S...H...P.T.',
+    '...^..T...W.',
+    '..P....TT...',
+    '.R...^.TT...',
+    '..H....P..T.',
+    '...^..W.....',
+    'S....T...P..',
+    '....P..T....',
+  ],
+  pondworks: [
+    '..P..H..P...',
+    'S..P....T...',
+    '...^P..W....',
+    '..H..PP..T..',
+    'S....^.PT...',
+    '...P....W...',
+    '..^..H..P...',
+    'S...T...P...',
+    '....P..T....',
+  ],
+  autumn: [
+    '...H..T..W..',
+    'S....H..T...',
+    '..^....P..T.',
+    '....TT....H.',
+    'S....^.TT...',
+    '..H.....P...',
+    '...^..W..T..',
+    'S...T....P..',
+    '....H..T....',
+  ],
+};
 
-// objective: rout | sprouts | shrine | survive — pests list is the roster.
-export const STAGES = [
-  { n: 1,  name: 'FIRST SPROUTS',    biome: 'allotment', objective: 'sprouts', rounds: 8,  pests: ['gnaw', 'aphid', 'sluggo', 'gnaw'] },
-  { n: 2,  name: 'THORN LESSON',     biome: 'allotment', objective: 'rout',    rounds: 9,  pests: ['gnaw', 'cater', 'aphid', 'sluggo', 'gnaw'] },
-  { n: 3,  name: 'HEDGE AMBUSH',     biome: 'allotment', objective: 'sprouts', rounds: 8,  pests: ['mite', 'gnaw', 'cater', 'aphid', 'sluggo'] },
-  { n: 4,  name: 'POND PATROL',      biome: 'pondside',  objective: 'rout',    rounds: 8,  pests: ['sluggo', 'spitter', 'gnaw', 'cater', 'aphid', 'mite'] },
-  { n: 5,  name: 'RAISED BEDS',      biome: 'allotment', objective: 'sprouts', rounds: 8,  pests: ['snail', 'gnaw', 'earwig', 'cater', 'aphid', 'sluggo'] },
-  { n: 6,  name: 'MOTHER GNAW',      biome: 'pondside',  objective: 'shrine',  rounds: 9,  pests: ['mother', 'gnaw', 'aphid', 'spitter', 'cater'] },
-  { n: 7,  name: 'ORCHARD WALLS',    biome: 'orchard',   objective: 'rout',    rounds: 8,  pests: ['borer', 'wasp', 'gnaw', 'earwig', 'mite', 'cater'] },
-  { n: 8,  name: 'LOCUST WEATHER',   biome: 'orchard',   objective: 'survive', rounds: 6,  pests: ['locust', 'locust', 'aphid', 'wasp', 'gnaw', 'mite'] },
-  { n: 9,  name: 'MOLE TUNNELS',     biome: 'allotment', objective: 'sprouts', rounds: 8,  pests: ['mole', 'gnaw', 'sluggo', 'earwig', 'cater', 'spitter'] },
-  { n: 10, name: 'SHRINE OF RAIN',   biome: 'pondside',  objective: 'shrine',  rounds: 9,  pests: ['borer', 'spitter', 'snail', 'wasp', 'gnaw', 'aphid'] },
-  { n: 11, name: 'GLASS ROOF',       biome: 'glasshouse', objective: 'rout',   rounds: 8,  pests: ['earwig', 'mite', 'wasp', 'borer', 'cater', 'gnaw'] },
-  { n: 12, name: 'THE SLIME KING',   biome: 'pondside',  objective: 'shrine',  rounds: 9,  pests: ['slimeking', 'sluggo', 'sluggo', 'spitter', 'snail'] },
-  { n: 13, name: 'THORN MAZE',       biome: 'orchard',   objective: 'sprouts', rounds: 8,  pests: ['mole', 'earwig', 'wasp', 'gnaw', 'locust', 'cater'] },
-  { n: 14, name: 'HIGH GROUND',      biome: 'glasshouse', objective: 'rout',   rounds: 8,  pests: ['spitter', 'wasp', 'borer', 'mite', 'earwig', 'gnaw'] },
-  { n: 15, name: 'SPROUT SIEGE',     biome: 'allotment', objective: 'survive', rounds: 7,  pests: ['gnaw', 'cater', 'locust', 'sluggo', 'aphid', 'earwig', 'mite'] },
-  { n: 16, name: 'POND OF TEETH',    biome: 'pondside',  objective: 'sprouts', rounds: 8,  pests: ['snail', 'spitter', 'mole', 'wasp', 'borer', 'gnaw'] },
-  { n: 17, name: 'DUSK HARVEST',     biome: 'orchard',   objective: 'rout',    rounds: 8,  pests: ['locust', 'borer', 'earwig', 'wasp', 'mole', 'cater'] },
-  { n: 18, name: 'HORNET QUEEN',     biome: 'orchard',   objective: 'shrine',  rounds: 9,  pests: ['hornet', 'wasp', 'wasp', 'mite', 'aphid'] },
-  { n: 19, name: 'GLASSHOUSE WAR',   biome: 'glasshouse', objective: 'sprouts', rounds: 8,  pests: ['borer', 'mole', 'earwig', 'spitter', 'locust', 'gnaw'] },
-  { n: 20, name: 'WALL OF ROOTS',    biome: 'glasshouse', objective: 'rout',   rounds: 9,  pests: ['snail', 'borer', 'mole', 'wasp', 'earwig', 'spitter'] },
-  { n: 21, name: 'LAST ALLOTMENT',   biome: 'allotment', objective: 'survive', rounds: 7,  pests: ['locust', 'gnaw', 'cater', 'earwig', 'mite', 'wasp', 'aphid'] },
-  { n: 22, name: 'SHRINE AT DUSK',   biome: 'pondside',  objective: 'shrine',  rounds: 9,  pests: ['borer', 'mole', 'spitter', 'snail', 'locust', 'wasp'] },
-  { n: 23, name: 'THE LONG HEDGE',   biome: 'orchard',   objective: 'sprouts', rounds: 9,  pests: ['earwig', 'mole', 'borer', 'locust', 'wasp', 'spitter'] },
-  { n: 24, name: 'ROOTWORM',         biome: 'glasshouse', objective: 'shrine', rounds: 10, pests: ['rootworm', 'mole', 'borer', 'earwig', 'locust'] },
+export const STAGE_NAMES = [
+  'First Sprouts', 'Aphid Weather', 'The Thorn Lesson', 'Pond Angles',
+  'Hedge Maze', 'MOTHER GNAW', 'Dusk Patrol', 'Shrine Bells',
+  'Bait and Shove', 'Wasp Season', 'Deep Beds', 'ELDER SLUG',
+  'Pondworks Gate', 'Snail Traffic', 'High Ground', 'Spitter Crossfire',
+  'The Long Haft', 'QUEEN WASP', 'Autumn Beds', 'Locust Rumour',
+  'Wall Slam School', 'Barbed Harvest', 'Last Sprouts', 'KING LOCUST',
 ];
 
-function seeded(seed) {
-  let s = seed >>> 0;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+const PEST_WAVES = [
+  ['aphid', 'aphid', 'mite', 'slug'],
+  ['aphid', 'wasp', 'mite', 'cater', 'slug'],
+  ['gnaw', 'aphid', 'wasp', 'cater', 'mite'],
+  ['spitter', 'slug', 'aphid', 'hopper', 'wasp'],
+  ['beetle', 'gnaw', 'moth', 'aphid', 'tick', 'cater'],
+  ['mother-gnaw', 'aphid', 'wasp', 'slug', 'cater', 'mite'],
+  ['moth', 'aphid', 'hopper', 'spitter', 'gnaw'],
+  ['snail', 'wasp', 'aphid', 'beetle', 'mite'],
+  ['gnaw', 'tick', 'hopper', 'cater', 'spitter', 'aphid'],
+  ['wasp', 'wasp', 'moth', 'aphid', 'slug'],
+  ['beetle', 'beetle', 'gnaw', 'spitter', 'hopper', 'tick'],
+  ['elder-slug', 'aphid', 'spitter', 'gnaw', 'wasp'],
+  ['hopper', 'moth', 'aphid', 'snail', 'tick'],
+  ['snail', 'slug', 'beetle', 'aphid', 'spitter'],
+  ['gnaw', 'hopper', 'wasp', 'moth', 'cater', 'mite'],
+  ['spitter', 'spitter', 'beetle', 'aphid', 'hopper'],
+  ['tick', 'gnaw', 'moth', 'wasp', 'snail', 'aphid'],
+  ['queen-wasp', 'wasp', 'aphid', 'hopper', 'moth'],
+  ['cater', 'beetle', 'gnaw', 'aphid', 'tick', 'slug'],
+  ['hopper', 'hopper', 'moth', 'spitter', 'gnaw'],
+  ['beetle', 'snail', 'gnaw', 'wasp', 'aphid', 'tick'],
+  ['gnaw', 'beetle', 'hopper', 'moth', 'spitter', 'cater'],
+  ['wasp', 'tick', 'hopper', 'beetle', 'aphid', 'moth'],
+  ['king-locust', 'hopper', 'wasp', 'gnaw', 'aphid', 'spitter'],
+];
+
+const HERO_SPAWNS = [{ x: 2, y: 2 }, { x: 2, y: 4 }, { x: 2, y: 6 }, { x: 3, y: 4 }];
+const PEST_SPAWNS = [
+  { x: 9, y: 4 }, { x: 10, y: 2 }, { x: 10, y: 6 }, { x: 8, y: 1 },
+  { x: 8, y: 7 }, { x: 11, y: 4 }, { x: 9, y: 0 }, { x: 9, y: 8 },
+];
+
+export function isBossStage(index) {
+  return (index + 1) % 6 === 0;
 }
 
-// Deterministic terrain: hazards and cover scattered mid-board, sprouts on
-// the west edge (or shrine centre-west), heroes west, pests east.
-export function buildStageMap(stage) {
-  const rnd = seeded(stage.n * 7919 + 13);
-  const tiles = Array.from({ length: GRID_H }, () => Array(GRID_W).fill('soil'));
-  const scatter = (kind, count, x0, x1) => {
-    let placed = 0, guard = 0;
-    while (placed < count && guard++ < 200) {
-      const x = x0 + Math.floor(rnd() * (x1 - x0 + 1));
-      const y = Math.floor(rnd() * GRID_H);
-      if (tiles[y][x] === 'soil') { tiles[y][x] = kind; placed++; }
-    }
-  };
-  const pondHeavy = stage.biome === 'pondside';
-  scatter('thorns', 5, 3, 9);
-  scatter('pond', pondHeavy ? 6 : 3, 3, 10);
-  scatter('hedge', 5, 2, 9);
-  scatter('bed', 4, 1, 8);
-  scatter('wall', 4, 4, 10);
+export function stageObjective(index, biomeId) {
+  if (biomeId === 'dusk') return 'DEFEND THE SHRINE';
+  if (index % 3 === 2) return 'ROUT ALL PESTS';
+  return 'PROTECT 3 SPROUTS';
+}
+
+// Build one stage definition: parsed terrain grid, spawn points,
+// sprout/shrine positions with HP, objective, round limit.
+export function buildStage(index, ascension) {
+  const biome = BIOMES[Math.floor(index / 6) % biomeCount];
+  const rows = LAYOUTS[biome.id];
+  const grid = [];
   const sprouts = [];
-  if (stage.objective === 'shrine') {
-    tiles[4][2] = 'shrine';
-    sprouts.push({ x: 2, y: 4, kind: 'shrine', hp: 30, maxHp: 30, name: 'SHRINE' });
-    tiles[2][1] = 'sprout'; tiles[6][1] = 'sprout';
-    sprouts.push({ x: 1, y: 2, kind: 'sprout', hp: 12, maxHp: 12, name: 'SPROUT' });
-    sprouts.push({ x: 1, y: 6, kind: 'sprout', hp: 12, maxHp: 12, name: 'SPROUT' });
-  } else {
-    for (const y of [1, 4, 7]) {
-      tiles[y][0] = 'sprout';
-      sprouts.push({ x: 0, y, kind: 'sprout', hp: 12, maxHp: 12, name: 'SPROUT' });
+  let shrine = null;
+  for (let y = 0; y < boardRows; y++) {
+    const row = [];
+    for (let x = 0; x < boardCols; x++) {
+      const key = GLYPH_TO_TERRAIN[rows[y][x]] || 'grass';
+      row.push(key);
+      if (key === 'sprout') sprouts.push({ x, y, hp: 12, maxHp: 12 });
+      if (key === 'shrine') shrine = { x, y, hp: 30, maxHp: 30 };
     }
+    grid.push(row);
   }
-  const heroSpawns = [{ x: 1, y: 2 }, { x: 1, y: 6 }, { x: 2, y: 3 }, { x: 2, y: 5 }]
-    .map((p) => { tiles[p.y][p.x] = 'soil'; return p; });
-  const pestSpawns = stage.pests.map((_, i) => {
-    const p = { x: 10 - (i % 2), y: 1 + ((i * 2) % 7) };
-    if (tiles[p.y][p.x] !== 'soil') tiles[p.y][p.x] = 'soil';
-    return p;
-  });
-  return { tiles, sprouts, heroSpawns, pestSpawns, stage };
+  const wave = PEST_WAVES[index % stageCount];
+  return {
+    index,
+    name: STAGE_NAMES[index % stageCount],
+    biome,
+    grid,
+    sprouts,
+    shrine,
+    heroSpawns: HERO_SPAWNS,
+    pestSpawns: wave.map((kindId, i) => ({ kindId, ...PEST_SPAWNS[i % PEST_SPAWNS.length] })),
+    objective: stageObjective(index, biome.id),
+    roundLimit: isBossStage(index) ? 9 : 8,
+    bossStage: isBossStage(index),
+    ascension: ascension || 0,
+  };
 }
 
-export function objectiveText(stage) {
-  if (stage.objective === 'shrine') return 'DEFEND THE SHRINE';
-  if (stage.objective === 'sprouts') return 'PROTECT 3 SPROUTS';
-  if (stage.objective === 'survive') return `SURVIVE ${stage.rounds} ROUNDS`;
-  return 'ROUT EVERY PEST';
+export function campaignProgressLabel(campaign) {
+  return 'STAGE ' + (campaign.stageIndex + 1) + '/' + stageCount
+    + ' · ASCENSION ' + (campaign.ascensionTier || 0);
 }

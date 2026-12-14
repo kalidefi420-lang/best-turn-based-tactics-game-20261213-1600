@@ -1,630 +1,828 @@
-// Sproutguard v2 — main game: campaign tactics with telegraphed pests.
-// Shove pests into thorns (+4), ponds (+3) and walls (+2). Every attack is
-// forecast first (hit/crit/counter/damage arithmetic), every pest telegraphs
-// its next hit, terrain is printed in the legend, and the battle log narrates
-// the last three events. 16 heroes, 32 abilities, 24 stages, 16 pests,
-// 4 bosses, boons between stages, ascension 0–10.
+// Sproutguard v3 — main.js
+// Turn-based tactics where terrain is the weapon: veggie heroes shove a
+// pest horde into thorns, ponds and walls to protect the sprouts.
+// Hazard damage is the game — tracked as a huge meter, multiplied by
+// boss thorn-weakness, stacked by boons (Barbed Beds / Long Haft /
+// Keen Pruners), graded at victory. Perfect information: forecast stack
+// before every shove, telegraphed pest intents, danger zone, undo (Z)
+// so experimenting with angles is free. 16 heroes, 32 abilities,
+// 24 stages, 16 pests, 4 bosses, ascension 0-3. Offline, no network.
 
-import { HEROES, heroById, unlockedHeroes, heroMaxHp, heroMoveRange, heroAttackPower, heroShoveDistance } from './units.js';
-import { ABILITIES, BOONS, abilityById, draftBoons } from './abilities.js';
-import { PESTS, pestById, pestMaxHp, pestAttackPower, bossPhaseTwoCheck, bossPhaseTwo } from './enemies.js';
-import { STAGES, stageByNumber, buildStageMap, biomeById, objectiveText } from './maps.js';
-import { GRID_W, GRID_H, terrainKindAt, legendStripText } from './terrain.js';
-import { combatForecast, effectiveRange, applyDamage, rollHit, rollCrit, gradeForRun, thornsReflectDamage } from './combat.js';
-import { allTelegraphedIntents, intentBadgeText } from './ai.js';
-import { moveRangeTiles, attackRangeTiles, dangerZoneTiles, key, manhattan } from './pathfinding.js';
-import { drawHeroSprite, drawPestSprite, drawSproutSprite, shade } from './art.js';
-import * as UI from './ui.js';
-import { loadSave, storeSave, recordStageClear, recordBoonChoice, campaignProgressText } from './save.js';
+import { HERO_ROSTER, heroById, makeHeroInstance, idealSquadIds } from './units.js';
+import { ABILITIES, abilitiesForHero, emptyBoonStacks, boonStackEffect } from './abilities.js';
+import { PEST_KINDS, pestKindById, makePestInstance } from './enemies.js';
+import { buildStage, stageCount } from './maps.js';
+import { terrainAt, boardCols, boardRows } from './terrain.js';
+import { combatForecast, resolveShove, stageGrade } from './combat.js';
+import { refreshAllIntents, runEnemyPhase } from './ai.js';
+import { reachableTiles, attackRangeTiles, dangerZoneTiles, manhattan, unitAt } from './pathfinding.js';
+import { drawTerrainTile, drawHeroSprite, drawPestSprite, drawSprout, drawShrine } from './art.js';
+import {
+  VIEW_W, VIEW_H, BOARD_X, BOARD_Y, TILE, COLORS, drawTopBar, drawLegendStrip,
+  drawSidePanel, drawSquadScreen, drawVictoryScreen, drawDefeatScreen,
+  drawText, pill, panelBox,
+} from './ui.js';
+import { loadCampaign, saveCampaign, applyBoonPick, ascensionPestScale } from './save.js';
 
-export const CONTENT_COUNTS = {
-  heroes: HEROES.length, abilities: ABILITIES.length, stages: STAGES.length,
-  pests: PESTS.length, bosses: PESTS.filter((p) => p.boss).length, boons: BOONS.length,
+export const gameTitle = 'Sproutguard';
+export const contentCounts = {
+  heroes: HERO_ROSTER.length, abilities: ABILITIES.length,
+  stages: stageCount, pests: PEST_KINDS.length,
+  bosses: PEST_KINDS.filter((p) => p.boss).length,
 };
-export const SIGNATURE_HEADLINE = 'SHOVE PESTS INTO THORNS +4 · POND +3 · WALL +2';
 
-function seededRng(seed) {
-  let s = seed >>> 0;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+// Deterministic RNG (mulberry32): same seed, same rolls, every run.
+export function seededRng(seed) {
+  let a = seed >>> 0;
+  return function nextRandom() {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-export function createGame(save, rngSeed = 20261214) {
-  const game = {
-    save, rng: seededRng(rngSeed), screen: 'battle',
-    stage: null, map: null, heroes: [], pests: [], sprouts: [],
-    round: 1, selected: null, previewTarget: null, abilityMode: null,
-    cursor: { x: 2, y: 4 }, dangerOn: true, log: [], intents: [],
-    undoSnapshot: null, stats: { shoves: 0, hazardDamage: 0, heroesDown: 0 },
-    banner: '', boonDraft: [], lastGrade: '', message: '',
-  };
-  game.allUnits = () => [...game.heroes, ...game.pests, ...game.sprouts];
-  game.livingPests = () => game.pests.filter((p) => p.hp > 0);
-  game.livingHeroes = () => game.heroes.filter((h) => h.hp > 0);
-  game.pushLog = (line) => { game.log.push(line); if (game.log.length > 30) game.log.shift(); };
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let campaign = loadCampaign();
+let state = null;
+let clickRects = [];
+const juice = { pops: [], particles: [], trauma: 0, hitPauseUntil: 0, clock: 0 };
 
-  game.startStage = (stageNumber) => {
-    const stage = stageByNumber(stageNumber);
-    game.stage = stage;
-    game.map = buildStageMap(stage);
-    game.sprouts = game.map.sprouts.map((s) => ({ ...s, side: 'sprout', id: `sprout-${s.x}-${s.y}`, speed: 0 }));
-    game.heroes = save.squad.map((id, i) => {
-      const h = heroById(id);
-      const spawn = game.map.heroSpawns[i];
-      return {
-        ...h, side: 'hero', x: spawn.x, y: spawn.y,
-        maxHp: heroMaxHp(h, save.boons), hp: heroMaxHp(h, save.boons),
-        move: heroMoveRange(h, save.boons), atk: heroAttackPower(h, save.boons),
-        shove: heroShoveDistance(h, save.boons),
-        cooldowns: {}, acted: false, moved: false, guarding: false,
-        thornVeil: false, taunting: false,
-      };
+function allUnitsOf(s) {
+  return [...s.heroes, ...s.pests].filter((u) => u.hp > 0);
+}
+
+export function newBattle(stageIndex, opts) {
+  const options = opts || {};
+  const ascension = options.ascension != null ? options.ascension : (campaign.ascensionTier || 0);
+  const stage = buildStage(stageIndex, ascension);
+  const scale = ascensionPestScale(ascension);
+  const squadIds = options.squadIds || campaign.squadIds || idealSquadIds;
+  const heroes = squadIds.map((id, i) => makeHeroInstance(id, stage.heroSpawns[i].x, stage.heroSpawns[i].y));
+  const pests = stage.pestSpawns.map((spawn) => {
+    const pest = makePestInstance(spawn.kindId, spawn.x, spawn.y, scale.hpScale);
+    pest.atk += scale.atkBonus;
+    return pest;
+  });
+  const s = {
+    screen: 'battle', stageIndex, stageName: stage.name, biome: stage.biome,
+    grid: stage.grid, sprouts: stage.sprouts, shrine: stage.shrine,
+    heroes, pests, squadIds: [...squadIds],
+    boons: options.boons || { ...campaign.boons },
+    ascension, round: 1, roundLimit: stage.roundLimit,
+    objective: stage.objective, selected: null, forecast: null,
+    moveTiles: [], dangerOn: true, log: ['Stage ' + (stageIndex + 1) + ': ' + stage.name],
+    hazardDamageTotal: 0, shoveCount: 0, heroDeaths: 0,
+    undoStack: [], cursor: { x: 5, y: 4 }, victory: null, defeatReason: '',
+    rng: seededRng(1234 + stageIndex * 977 + ascension * 131),
+    lastHazardBanner: '',
+  };
+  s.allUnits = () => allUnitsOf(s);
+  refreshAllIntents(s);
+  return s;
+}
+
+function logLine(text) {
+  state.log.push(text);
+  if (state.log.length > 30) state.log.shift();
+}
+
+function snapshotForUndo() {
+  state.undoStack.push(JSON.stringify({
+    heroes: state.heroes, pests: state.pests, sprouts: state.sprouts,
+    shrine: state.shrine, hazardDamageTotal: state.hazardDamageTotal,
+    shoveCount: state.shoveCount, heroDeaths: state.heroDeaths,
+    log: state.log, round: state.round,
+  }));
+  if (state.undoStack.length > 24) state.undoStack.shift();
+}
+
+// Undo a move or a whole activation — angle experiments cost nothing.
+export function undoTurn() {
+  const raw = state.undoStack.pop();
+  if (!raw) { logLine('Nothing to undo'); return false; }
+  const snap = JSON.parse(raw);
+  state.heroes = snap.heroes;
+  state.pests = snap.pests;
+  state.sprouts = snap.sprouts;
+  state.shrine = snap.shrine;
+  state.hazardDamageTotal = snap.hazardDamageTotal;
+  state.shoveCount = snap.shoveCount;
+  state.heroDeaths = snap.heroDeaths;
+  state.log = snap.log;
+  state.round = snap.round;
+  state.selected = null;
+  state.forecast = null;
+  state.moveTiles = [];
+  state.allUnits = () => allUnitsOf(state);
+  logLine('Undone — try a better angle');
+  return true;
+}
+
+function selectHero(hero) {
+  state.selected = hero;
+  state.forecast = null;
+  state.moveTiles = hero.acted ? [] : reachableTiles(state.grid, state.allUnits(), hero);
+  state.cursor = { x: hero.x, y: hero.y };
+}
+
+function effectiveRange(hero) {
+  return hero.range + (terrainAt(state.grid, hero.x, hero.y).highGround ? 1 : 0);
+}
+
+function tryMove(hero, x, y) {
+  if (hero.acted || hero.moved) return false;
+  if (!state.moveTiles.some((t) => t.x === x && t.y === y)) return false;
+  snapshotForUndo();
+  hero.x = x; hero.y = y; hero.moved = true;
+  state.moveTiles = [];
+  logLine(hero.name + ' moves to ' + terrainAt(state.grid, x, y).label.toLowerCase());
+  return true;
+}
+
+function spawnPop(x, y, text, color, big) {
+  juice.pops.push({ x, y, text, color, big: !!big, born: juice.clock });
+}
+
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    juice.particles.push({
+      x, y, vx: Math.cos(angle) * (40 + (i % 5) * 16),
+      vy: Math.sin(angle) * 50 - 46, color, born: juice.clock, life: 620,
     });
-    game.pests = stage.pests.map((pestId, i) => {
-      const p = pestById(pestId);
-      const spawn = game.map.pestSpawns[i];
-      const maxHp = pestMaxHp(p, stage.n, save.ascension);
-      return {
-        ...p, id: `${pestId}-${i}`, pestId, side: 'pest',
-        x: spawn.x, y: spawn.y, hp: maxHp, maxHp,
-        atk: pestAttackPower(p, save.ascension), crit: 5, shove: 0,
-        snared: false, marked: false, phase2: false, guarding: false,
-      };
-    });
-    game.round = 1;
-    game.selected = null; game.previewTarget = null; game.abilityMode = null;
-    game.undoSnapshot = null;
-    game.stats = { shoves: 0, hazardDamage: 0, heroesDown: 0 };
-    game.log = [`STAGE ${stage.n} — ${stage.name}`, objectiveText(stage) + ` · ${stage.rounds} ROUNDS`];
-    game.screen = 'battle';
-    game.refreshIntents();
-    return game;
-  };
+  }
+}
 
-  game.refreshIntents = () => {
-    game.intents = allTelegraphedIntents(game.map, game.pests, game.heroes, game.sprouts, game.allUnits());
-  };
-  game.intentFor = (pest) => game.intents.find((i) => i.pest === pest);
+function tileCenter(x, y) {
+  return { px: BOARD_X + x * TILE + TILE / 2, py: BOARD_Y + y * TILE + TILE / 2 };
+}
 
-  game.moveTilesFor = (hero) =>
-    hero && !hero.moved && !hero.acted
-      ? moveRangeTiles(game.map, hero, game.allUnits(), hero.move) : new Map();
-  game.attackTilesFor = (hero) =>
-    hero && !hero.acted ? attackRangeTiles(hero.x, hero.y, effectiveRange(game.map, hero)) : [];
-  game.dangerTiles = () => dangerZoneTiles(game.map, game.pests, game.allUnits());
-
-  game.forecastFor = (hero, target, ability) => {
-    const opts = {};
-    let power = hero.atk, shove = hero.shove;
-    if (ability) {
-      power = ability.power; shove = ability.shove;
-      if (ability.id === 'feint-step') opts.forceFlank = true;
-      if (ability.id === 'kernel-mortar' || ability.id === 'sunbeam') opts.ignoreCover = true;
-      if (ability.id === 'fate-omen') opts.cannotMiss = true;
-      if (ability.id === 'backstab-vine') opts.doubleCrit = true;
-      if (ability.id === 'charge-shove') power += hero.movedTiles || 0;
+function confirmShove() {
+  const f = state.forecast;
+  if (!f || f.attacker.acted) return false;
+  snapshotForUndo();
+  const result = resolveShove(state, f.attacker, f.defender, state.rng);
+  f.attacker.acted = true;
+  const at = tileCenter(f.defender.x, f.defender.y);
+  if (!result.hit) {
+    spawnPop(at.px, at.py - 30, 'MISS', '#eceff1');
+    logLine(f.attacker.name + ' shoves ' + f.defender.name + ' — MISS (' + f.hit + '%)');
+  } else {
+    spawnPop(at.px, at.py - 34, '-' + result.damage, result.crit ? '#ffd94d' : '#ffffff', result.crit || result.hazardDamage >= 8);
+    if (result.hazardDamage > 0) {
+      spawnPop(at.px, at.py - 62, f.hazardLabel + ' -' + result.hazardDamage, '#ff8a65', true);
+      state.lastHazardBanner = (f.defender.boss ? 'BOSS' : f.defender.name)
+        + ' SHOVED INTO ' + f.hazardLabel + ' -' + result.hazardDamage;
+      spawnParticles(at.px, at.py, '#e8dcc3', 14);
+      juice.trauma = Math.min(1, juice.trauma + 0.45);
+      juice.hitPauseUntil = juice.clock + 90;
     }
-    return combatForecast(game.map, hero, target, game.heroes, game.allUnits(), save.boons,
-      { ...opts, power, shove });
-  };
-
-  game.selectHero = (hero) => {
-    game.selected = hero; game.previewTarget = null; game.abilityMode = null;
-  };
-
-  game.moveHero = (hero, x, y) => {
-    const tiles = game.moveTilesFor(hero);
-    if (!tiles.has(key(x, y))) return false;
-    game.undoSnapshot = { hero, x: hero.x, y: hero.y };
-    hero.movedTiles = manhattan(hero, { x, y });
-    hero.x = x; hero.y = y; hero.moved = true;
-    game.pushLog(`${hero.name} advances to ${terrainKindAt(game.map, x, y).toUpperCase()}`);
-    game.refreshIntents();
-    return true;
-  };
-
-  game.undoMove = () => {
-    const snap = game.undoSnapshot;
-    if (!snap || snap.hero.acted) return false;
-    snap.hero.x = snap.x; snap.hero.y = snap.y;
-    snap.hero.moved = false; snap.hero.movedTiles = 0;
-    game.undoSnapshot = null;
-    game.pushLog(`${snap.hero.name} undoes the move`);
-    game.refreshIntents();
-    return true;
-  };
-
-  game.waitHero = (hero) => {
-    hero.acted = true; hero.moved = true;
-    game.pushLog(`${hero.name} waits, guard up`);
-    hero.guarding = true;
-    game.selected = null;
-    game.checkEnd();
-  };
-
-  // Resolve one hero attack/ability against a pest. Returns forecast used.
-  game.attackPest = (hero, target, ability) => {
-    const forecast = game.forecastFor(hero, target, ability);
-    hero.acted = true; hero.moved = true;
-    if (ability) hero.cooldowns[ability.id] = ability.cooldown;
-    game.stats.shoves += forecast.dest.moved > 0 || forecast.hazard > 0 ? 1 : 0;
-    if (!rollHit(game.rng, forecast)) {
-      game.pushLog(`${hero.name} misses ${target.name} (${forecast.hit}% hit)`);
-      game.afterHeroAction(hero);
-      return forecast;
+    logLine(f.attacker.name + (result.crit ? ' CRITS ' : ' shoves ') + f.defender.name
+      + ' into ' + f.hazardLabel.toLowerCase() + ' -' + result.damage
+      + (result.killed ? ' — DOWN!' : ''));
+    if (result.counterDamage > 0) {
+      const heroAt = tileCenter(f.attacker.x, f.attacker.y);
+      spawnPop(heroAt.px, heroAt.py - 30, '-' + result.counterDamage, '#ef9a9a');
+      logLine(f.defender.name + ' counters ' + f.attacker.name + ' for ' + result.counterDamage);
+      if (f.attacker.hp <= 0) state.heroDeaths += 1;
     }
-    const crit = rollCrit(game.rng, forecast);
-    const amount = crit ? forecast.critTotal : forecast.total;
-    const dealt = applyDamage(target, amount, { fromHero: true });
-    game.stats.hazardDamage += Math.min(forecast.hazard, dealt);
-    game.pushLog(`${hero.name}${crit ? ' CRITS' : ''} hits ${target.name} for ${dealt}` +
-      (forecast.hazard > 0 ? ` (${forecast.damageLine})` : ''));
-    if (ability?.kind === 'snare') { target.snared = true; game.pushLog(`${target.name} is snared`); }
-    if (ability?.id === 'mark-prey') target.marked = true;
-    if (target.hp > 0 && (forecast.dest.x !== target.x || forecast.dest.y !== target.y)) {
-      target.x = forecast.dest.x; target.y = forecast.dest.y;
-      game.pushLog(`${target.name} shoved into ${forecast.hazardName || 'open soil'}`);
-    }
-    if (ability?.kind === 'blast') {
-      for (const other of game.livingPests()) {
-        if (other !== target && manhattan(other, target) === 1) {
-          applyDamage(other, Math.ceil(amount / 2), { fromHero: true });
-          game.pushLog(`Blast splashes ${other.name}`);
-        }
-      }
-    }
-    if (target.hp <= 0) game.pushLog(`${target.name} is composted!`);
-    else if (bossPhaseTwoCheck(target)) game.pushLog(bossPhaseTwo(target));
-    else if (forecast.counter.can) {
-      const back = applyDamage(hero, target.atk);
-      game.pushLog(`${target.name} counters ${hero.name} for ${back}`);
-      const reflect = thornsReflectDamage(hero);
-      if (reflect) applyDamage(target, reflect);
-    }
-    game.afterHeroAction(hero);
-    return forecast;
-  };
+  }
+  state.forecast = null;
+  state.moveTiles = [];
+  refreshAllIntents(state);
+  checkBattleEnd();
+  return true;
+}
 
-  game.useSupportAbility = (hero, ability, target) => {
-    hero.acted = true; hero.moved = true;
-    hero.cooldowns[ability.id] = ability.cooldown;
-    if (ability.kind === 'heal') {
-      const t = target || hero;
-      t.hp = Math.min(t.maxHp, t.hp + ability.power);
-      game.pushLog(`${hero.name} heals ${t.name} for ${ability.power}`);
-    } else if (ability.id === 'hedge-slip' || ability.id === 'stalk-vault') {
-      hero.moved = false; hero.acted = false;
-      game.pushLog(`${hero.name} slips through the hedge — move again`);
-    } else if (ability.id === 'royal-decree') {
-      for (const h of game.livingHeroes()) { h.acted = false; h.moved = false; }
-      game.pushLog('ROYAL DECREE — squad acts again!');
-    } else if (ability.id === 'leaf-armour') {
-      for (const h of game.livingHeroes()) h.guarding = true;
-      game.pushLog('Leaf armour over the whole squad');
-    } else if (ability.id === 'taunt-root') {
-      hero.taunting = true; hero.guarding = true;
-      game.pushLog(`${hero.name} taunts — pests target them`);
-    } else if (ability.id === 'thorn-veil') {
-      hero.thornVeil = true;
-      game.pushLog(`${hero.name} grows a thorn veil`);
-    } else {
-      hero.guarding = true;
-      game.pushLog(`${hero.name} guards (${ability.name})`);
+function useAbility() {
+  const hero = state.selected;
+  if (!hero || hero.acted) return false;
+  const ability = abilitiesForHero(hero.refId)[0];
+  snapshotForUndo();
+  hero.acted = true;
+  if (ability.kind === 'heal' || ability.kind === 'rally') {
+    const hurt = [...state.heroes].filter((h) => h.hp > 0).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+    if (hurt) {
+      hurt.hp = Math.min(hurt.maxHp, hurt.hp + ability.power);
+      const at = tileCenter(hurt.x, hurt.y);
+      spawnPop(at.px, at.py - 32, '+' + ability.power, '#a5d6a7', true);
+      logLine(hero.name + ' ' + ability.name + ': ' + hurt.name + ' +' + ability.power + ' HP');
     }
-    game.afterHeroAction(hero);
-  };
+  } else if (ability.kind === 'plant') {
+    const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .map(([dx, dy]) => ({ x: hero.x + dx, y: hero.y + dy }))
+      .find((t) => t.x >= 0 && t.y >= 0 && t.x < boardCols && t.y < boardRows
+        && state.grid[t.y][t.x] === 'grass' && !unitAt(state.allUnits(), t.x, t.y));
+    if (spot) {
+      state.grid[spot.y][spot.x] = 'thorns';
+      logLine(hero.name + ' ' + ability.name + ': new thorn bed planted');
+    }
+  } else {
+    const target = state.forecast ? state.forecast.defender
+      : state.pests.filter((p) => p.hp > 0 && manhattan(hero.x, hero.y, p.x, p.y) <= ability.range)
+        .sort((a, b) => a.hp - b.hp)[0];
+    if (!target) { logLine(hero.name + ': no pest in ' + ability.name + ' range'); hero.acted = false; state.undoStack.pop(); return false; }
+    if (ability.kind === 'pin') {
+      target.snared = 2;
+      target.hp -= ability.power;
+      logLine(hero.name + ' ' + ability.name + ': ' + target.name + ' snared -' + ability.power);
+    } else if (ability.kind === 'mark') {
+      target.marked = ability.power;
+      logLine(hero.name + ' ' + ability.name + ': ' + target.name + ' marked +' + ability.power + ' hit');
+    } else if (ability.kind === 'blast') {
+      target.hp -= ability.power + hero.atk;
+      const at = tileCenter(target.x, target.y);
+      spawnPop(at.px, at.py - 32, '-' + (ability.power + hero.atk), '#ffffff', true);
+      logLine(hero.name + ' ' + ability.name + ' hits ' + target.name + ' -' + (ability.power + hero.atk));
+    } else { // shove ability: same engine, extra power
+      hero.atk += ability.power;
+      state.forecast = combatForecast(state, hero, target);
+      hero.atk -= ability.power;
+      hero.acted = false;
+      state.undoStack.pop();
+      logLine(hero.name + ' readies ' + ability.name + ' — confirm the shove');
+      return true;
+    }
+    const at = tileCenter(target.x, target.y);
+    spawnParticles(at.px, at.py, '#ffd94d', 10);
+  }
+  state.forecast = null;
+  refreshAllIntents(state);
+  checkBattleEnd();
+  return true;
+}
 
-  game.afterHeroAction = (hero) => {
-    if (hero.hp <= 0) game.stats.heroesDown += 1;
-    game.selected = null; game.previewTarget = null; game.abilityMode = null;
-    game.refreshIntents();
-    game.checkEnd();
-  };
+function endTurn() {
+  if (state.screen !== 'battle') return;
+  snapshotForUndo();
+  const events = runEnemyPhase(state);
+  for (const event of events) {
+    logLine(event.text);
+    if (event.type === 'hit') {
+      const at = tileCenter(event.x, event.y);
+      spawnPop(at.px, at.py - 30, '-' + event.amount, '#ef9a9a');
+      juice.trauma = Math.min(1, juice.trauma + 0.25);
+    }
+  }
+  state.round += 1;
+  for (const hero of state.heroes) { hero.acted = false; hero.moved = false; }
+  state.selected = null;
+  state.forecast = null;
+  state.moveTiles = [];
+  if (state.round > state.roundLimit && state.pests.some((p) => p.hp > 0)) {
+    state.screen = 'defeat';
+    state.defeatReason = 'Round limit reached — the pests overrun the beds.';
+    return;
+  }
+  checkBattleEnd();
+}
 
-  game.endPlayerPhase = () => {
-    // Pests execute their telegraphed intents, in speed order.
-    const ordered = [...game.livingPests()].sort((a, b) => b.speed - a.speed);
-    for (const pest of ordered) {
-      const intent = game.intentFor(pest);
-      if (!intent) continue;
-      if (pest.snared) {
-        game.pushLog(`${pest.name} strains against the snare`);
-        pest.snared = false;
-        continue;
-      }
-      pest.x = intent.moveTo.x; pest.y = intent.moveTo.y;
-      const target = intent.target;
-      if (target && target.hp > 0 && manhattan(pest, target) <= pest.range && manhattan(pest, target) >= 1) {
-        const dealt = applyDamage(target, pest.atk);
-        game.pushLog(`${pest.name} hits ${target.name} for ${dealt} (telegraphed !${pest.atk})`);
-        if (target.hp <= 0 && target.side === 'hero') game.stats.heroesDown += 1;
-      } else {
-        game.pushLog(`${pest.name} scuttles closer`);
-      }
-    }
-    game.round += 1;
-    for (const hero of game.heroes) {
-      hero.acted = false; hero.moved = false; hero.guarding = false; hero.movedTiles = 0;
-      for (const id of Object.keys(hero.cooldowns)) {
-        if (hero.cooldowns[id] > 0) hero.cooldowns[id] -= 1;
-      }
-    }
-    if (save.boons.includes('second-sun')) {
-      for (const s of game.sprouts) if (s.hp > 0) s.hp = Math.min(s.maxHp, s.hp + 2);
-    }
-    game.selected = null; game.previewTarget = null; game.undoSnapshot = null;
-    game.refreshIntents();
-    game.checkEnd();
-  };
+function checkBattleEnd() {
+  const sproutsAlive = state.sprouts.filter((s) => s.hp > 0).length;
+  if (state.sprouts.length && sproutsAlive === 0) {
+    state.screen = 'defeat';
+    state.defeatReason = 'Every sprout was chewed down.';
+    return;
+  }
+  if (state.shrine && state.shrine.hp <= 0) {
+    state.screen = 'defeat';
+    state.defeatReason = 'The shrine fell to the horde.';
+    return;
+  }
+  if (!state.heroes.some((h) => h.hp > 0)) {
+    state.screen = 'defeat';
+    state.defeatReason = 'The whole squad is down.';
+    return;
+  }
+  if (!state.pests.some((p) => p.hp > 0)) {
+    const stats = {
+      heroDeaths: state.heroDeaths,
+      sproutsAlive, sproutsTotal: state.sprouts.length || 3,
+      hazardDamageTotal: state.hazardDamageTotal,
+      shoveCount: state.shoveCount, rounds: Math.min(state.round, state.roundLimit),
+    };
+    state.victory = {
+      ...stats, grade: stageGrade(stats),
+      banner: state.lastHazardBanner || 'HAZARD DAMAGE WINS',
+    };
+    state.screen = 'victory';
+    campaign.stagesCleared = Math.max(campaign.stagesCleared, state.stageIndex + 1);
+    campaign.totalHazardDamage += state.hazardDamageTotal;
+    campaign.totalShoves += state.shoveCount;
+    saveCampaign(campaign);
+  }
+}
 
-  game.objectiveLines = () => {
-    const foes = game.livingPests().length;
-    const sproutsAlive = game.sprouts.filter((s) => s.hp > 0).length;
-    return [
-      { text: objectiveText(game.stage), done: foes === 0 },
-      { text: `FOES LEFT ${foes}/${game.pests.length}`, done: foes === 0 },
-      { text: `SPROUTS ${sproutsAlive}/${game.sprouts.length} · ROUND ${Math.min(game.round, game.stage.rounds)}/${game.stage.rounds}`, done: false },
+function advanceCampaign(boonId) {
+  if (boonId) applyBoonPick(campaign, boonId);
+  campaign.squadIds = [...state.squadIds];
+  campaign.boons = { ...state.boons };
+  if (boonId) campaign.boons[boonId] = (campaign.boons[boonId] || 0) + 1;
+  let next = state.stageIndex + 1;
+  if (next >= stageCount) {
+    next = 0;
+    campaign.ascensionTier = Math.min(3, (campaign.ascensionTier || 0) + 1);
+  }
+  campaign.stageIndex = next;
+  saveCampaign(campaign);
+  state = newBattle(next);
+}
+
+// ---- staged screenshot states (real game state, posed mid-action) -----
+function stagedBoons() {
+  return { ...emptyBoonStacks(), barbedBeds: 2, longHaft: 1, keenPruners: 1 };
+}
+
+function placeUnit(unit, x, y, hp) {
+  unit.x = x; unit.y = y;
+  if (hp != null) unit.hp = hp;
+  return unit;
+}
+
+export function stagedShot(shot) {
+  if (shot === 3) {
+    state = newBattle(11, { boons: stagedBoons(), ascension: 2 });
+    state.screen = 'squad';
+    return state;
+  }
+  if (shot === 2 || shot === 4) {
+    state = newBattle(11, { boons: stagedBoons(), ascension: 2 });
+    state.round = 4;
+    state.hazardDamageTotal = 63;
+    state.shoveCount = 20;
+    const [bram, mira, tomas, gus] = state.heroes;
+    placeUnit(bram, 5, 4, 19);
+    placeUnit(mira, 3, 2, 16);
+    placeUnit(tomas, 6, 5, 22);
+    placeUnit(gus, 4, 6, 28);
+    const boss = state.pests.find((p) => p.boss);
+    boss.maxHp = 40;
+    placeUnit(boss, 6, 4, 26);
+    const others = state.pests.filter((p) => !p.boss);
+    placeUnit(others[0], 3, 4, 6);   // bait aphid beside the shrine lane
+    others[0].bait = true;           // left alive as a flank anchor
+    placeUnit(others[1], 9, 2, 9);   // spitter
+    placeUnit(others[2], 10, 4, 12); // gnaw
+    placeUnit(others[3], 9, 6, 7);   // wasp
+    state.log = [
+      'MIRA pinned SPITTER — snared',
+      'GUS shoved GNAW into WALL +4',
+      'ELDER SLUG telegraphs !4 on SHRINE',
     ];
-  };
-
-  game.checkEnd = () => {
-    if (game.screen !== 'battle') return;
-    const foes = game.livingPests().length;
-    const shrine = game.sprouts.find((s) => s.kind === 'shrine');
-    const sproutsAlive = game.sprouts.filter((s) => s.hp > 0 && s.kind === 'sprout').length;
-    const surviveDone = game.stage.objective === 'survive' && game.round > game.stage.rounds;
-    if (foes === 0 || surviveDone) {
-      const sproutsSaved = game.sprouts.filter((s) => s.hp > 0).length;
-      game.lastGrade = gradeForRun(Math.min(game.round, game.stage.rounds), game.stage.rounds,
-        sproutsSaved, game.sprouts.length, game.stats.heroesDown);
-      game.banner = game.stats.hazardDamage >= 8
-        ? `BOSS SHOVED INTO THORNS −${Math.max(8, game.stats.hazardDamage)}` : 'GARDEN HELD!';
-      game.boonDraft = draftBoons(game.stage.n * 131 + save.cleared, save.boons);
-      game.screen = 'victory';
-      recordStageClear(save, game.stats);
-      storeSave(save);
-      return;
+    refreshAllIntents(state);
+    boss.intent = { damage: 4, targetName: 'SHRINE', target: boss.intent.target };
+    others[0].intent = { damage: 2, targetName: 'SHRINE', target: others[0].intent.target };
+    selectHero(bram);
+    state.forecast = combatForecast(state, bram, boss);
+    if (shot === 4) {
+      // Victory arc continues the cover stage: sprouts 3/3, grade S.
+      state = stagedShot(1);
+      state.ascension = 2;
+      state.victory = {
+        grade: 'S', banner: 'BOSS SHOVED INTO THORNS -12',
+        sproutsAlive: 3, sproutsTotal: 3, heroDeaths: 0,
+        shoveCount: 18, hazardDamageTotal: 57, rounds: 5,
+      };
+      state.screen = 'victory';
     }
-    const lost = game.livingHeroes().length === 0 || sproutsAlive === 0 ||
-      (shrine && shrine.hp <= 0) ||
-      (game.stage.objective !== 'survive' && game.round > game.stage.rounds);
-    if (lost) {
-      game.screen = 'defeat';
-      game.banner = 'THE PESTS TAKE THE BED';
-    }
-  };
-
-  game.chooseBoon = (boonId) => {
-    recordBoonChoice(save, boonId);
-    storeSave(save);
-    game.boonDraft = [];
-    game.screen = 'squad';
-  };
-
-  return game;
-}
-
-// ---------------- browser shell ----------------
-const isBrowser = typeof document !== 'undefined';
-if (isBrowser) {
-  const canvas = document.getElementById('game');
-  const ctx = canvas.getContext('2d');
-  const save = loadSave();
-  const game = createGame(save);
-  const params = new URLSearchParams(location.search);
-  const shot = params.get('shot');
-  if (shot === '2') game.startStage(6);
-  else if (shot === '3') { game.startStage(save.stage); game.screen = 'squad'; game.boonDraft = draftBoons(42, []); }
-  else if (shot === '4') {
-    game.startStage(6); game.screen = 'victory'; game.lastGrade = 'S';
-    game.banner = 'BOSS SHOVED INTO THORNS −8';
-    game.stats = { shoves: 14, hazardDamage: 41, heroesDown: 0 };
-    game.boonDraft = draftBoons(7, []);
-  } else game.startStage(save.stage);
-
-  const buttons = [
-    { id: 'ability', label: 'ABILITY', enabled: true },
-    { id: 'undo', label: 'UNDO', enabled: true },
-    { id: 'wait', label: 'WAIT', enabled: true },
-    { id: 'danger', label: 'DANGER', enabled: true },
-    { id: 'end', label: 'END TURN', enabled: true },
-    { id: 'squad', label: 'SQUAD', enabled: true },
+    return state;
+  }
+  // Shot 1, the cover: boss shove forecast, lethal thorn arithmetic.
+  state = newBattle(5, { boons: stagedBoons(), ascension: 0 });
+  state.round = 3;
+  state.objective = 'PROTECT 3 SPROUTS';
+  state.hazardDamageTotal = 57;
+  state.shoveCount = 18;
+  const [bram, mira, tomas, gus] = state.heroes;
+  placeUnit(bram, 5, 4, 22);
+  placeUnit(mira, 2, 2, 16);
+  placeUnit(tomas, 6, 5, 24);
+  placeUnit(gus, 4, 6, 30);
+  const boss = state.pests.find((p) => p.boss);
+  placeUnit(boss, 6, 4, 14);
+  const others = state.pests.filter((p) => !p.boss);
+  placeUnit(others[0], 9, 5, 6);   // aphid in the thorn bed
+  placeUnit(others[1], 8, 2, 9);   // wasp
+  placeUnit(others[2], 8, 1, 11);  // sluggo by the pond
+  placeUnit(others[3], 8, 7, 13);  // caterpillar
+  placeUnit(others[4], 10, 6, 6);  // mite
+  state.log = [
+    'TOMAS shoved SLUGGO into POND +5',
+    'MIRA crits APHID for 6 (flank)',
+    'MOTHER GNAW telegraphs !5 on SPROUT',
   ];
-
-  function terrainTile(x, y) {
-    const kind = terrainKindAt(game.map, x, y);
-    const px = UI.BOARD_X + x * UI.TILE, py = UI.BOARD_Y + y * UI.TILE;
-    const biome = biomeById(game.stage.biome);
-    ctx.fillStyle = (x + y) % 2 ? biome.soilA : biome.soilB;
-    if (kind === 'pond') ctx.fillStyle = '#2e9fd8';
-    if (kind === 'thorns') ctx.fillStyle = '#2f6b33';
-    if (kind === 'wall') ctx.fillStyle = '#8d99a6';
-    if (kind === 'bed') ctx.fillStyle = '#a9743f';
-    if (kind === 'hedge') ctx.fillStyle = '#1e5c2e';
-    ctx.fillRect(px, py, UI.TILE, UI.TILE);
-    ctx.strokeStyle = 'rgba(18,61,36,0.35)'; ctx.lineWidth = 1;
-    ctx.strokeRect(px + 0.5, py + 0.5, UI.TILE - 1, UI.TILE - 1);
-    const cx = px + UI.TILE / 2, cy = py + UI.TILE / 2;
-    if (kind === 'thorns') {
-      ctx.strokeStyle = '#d7e8b0'; ctx.lineWidth = 3;
-      for (const [dx, dy] of [[-18, 12], [0, -14], [18, 10], [-8, -2], [12, -6]]) {
-        ctx.beginPath(); ctx.moveTo(cx + dx - 7, cy + dy + 12); ctx.lineTo(cx + dx, cy + dy - 12);
-        ctx.lineTo(cx + dx + 7, cy + dy + 12); ctx.stroke();
-      }
-      UI.text(ctx, '+4', px + UI.TILE - 14, py + 14, 16, '#ffe082', 'center');
-    } else if (kind === 'pond') {
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 3;
-      for (const dy of [-14, 2, 18]) {
-        ctx.beginPath(); ctx.arc(cx - 8, cy + dy, 16, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-      }
-      UI.text(ctx, '+3', px + UI.TILE - 14, py + 14, 16, '#ffffff', 'center');
-    } else if (kind === 'wall') {
-      ctx.strokeStyle = '#5d6d7e'; ctx.lineWidth = 3;
-      ctx.strokeRect(px + 5, py + 8, UI.TILE - 10, 24);
-      ctx.strokeRect(px + 5, py + 38, UI.TILE - 10, 24);
-      UI.text(ctx, '+2', cx, cy, 18, '#263238', 'center');
-    } else if (kind === 'bed') {
-      ctx.strokeStyle = '#6d4c1f'; ctx.lineWidth = 5;
-      ctx.strokeRect(px + 6, py + 6, UI.TILE - 12, UI.TILE - 12);
-      UI.text(ctx, 'HIGH', cx, py + 16, 14, '#ffe0b2', 'center');
-    } else if (kind === 'hedge') {
-      for (const [dx, dy, r] of [[-16, 8, 18], [14, 6, 20], [0, -14, 18], [-4, 18, 16]]) {
-        ctx.beginPath(); ctx.arc(cx + dx, cy + dy, r, 0, Math.PI * 2);
-        ctx.fillStyle = '#2e7d32'; ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = '#123d24'; ctx.stroke();
-      }
-      UI.text(ctx, '−20', cx, cy + 2, 16, '#e8f5d8', 'center');
-    }
-  }
-
-  function drawBattle() {
-    const biome = biomeById(game.stage.biome);
-    ctx.fillStyle = biome.frame; ctx.fillRect(0, 0, UI.VIEW_W, UI.VIEW_H);
-    UI.headlineStrip(ctx, 'SPROUTGUARD', SIGNATURE_HEADLINE,
-      `ROUND ${Math.min(game.round, game.stage.rounds)}/${game.stage.rounds}`, biome.frame);
-    for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) terrainTile(x, y);
-    if (game.dangerOn) {
-      ctx.fillStyle = UI.DANGER_RED;
-      for (const k of game.dangerTiles()) {
-        const [x, y] = k.split(',').map(Number);
-        ctx.fillRect(UI.BOARD_X + x * UI.TILE + 3, UI.BOARD_Y + y * UI.TILE + 3, UI.TILE - 6, UI.TILE - 6);
-      }
-    }
-    const hero = game.selected;
-    if (hero) {
-      ctx.fillStyle = UI.MOVE_BLUE;
-      for (const k of game.moveTilesFor(hero).keys()) {
-        const [x, y] = k.split(',').map(Number);
-        ctx.fillRect(UI.BOARD_X + x * UI.TILE + 4, UI.BOARD_Y + y * UI.TILE + 4, UI.TILE - 8, UI.TILE - 8);
-      }
-      ctx.strokeStyle = '#ff3b2f'; ctx.lineWidth = 4;
-      for (const t of game.attackTilesFor(hero)) {
-        ctx.strokeRect(UI.BOARD_X + t.x * UI.TILE + 3, UI.BOARD_Y + t.y * UI.TILE + 3, UI.TILE - 6, UI.TILE - 6);
-      }
-    }
-    for (const s of game.sprouts) {
-      if (s.hp <= 0) continue;
-      const { cx, cy } = UI.tileCenter(s.x, s.y);
-      drawSproutSprite(ctx, cx, cy, 58, s.kind === 'shrine');
-      UI.nameplate(ctx, { name: s.name, hp: s.hp, maxHp: s.maxHp, side: 'hero' }, cx, cy + 6);
-    }
-    for (const p of game.livingPests()) {
-      const { cx, cy } = UI.tileCenter(p.x, p.y);
-      drawPestSprite(ctx, p, cx, cy, 56);
-      UI.nameplate(ctx, p, cx, cy);
-      const intent = game.intentFor(p);
-      if (intent) UI.intentBadge(ctx, intentBadgeText(intent) || '→', cx, cy, p.snared);
-    }
-    for (const h of game.livingHeroes()) {
-      const { cx, cy } = UI.tileCenter(h.x, h.y);
-      if (h === hero) {
-        ctx.beginPath(); ctx.arc(cx, cy, 36, 0, Math.PI * 2);
-        ctx.lineWidth = 5; ctx.strokeStyle = UI.GOLD; ctx.stroke();
-      }
-      drawHeroSprite(ctx, h, cx, cy, 58);
-      UI.nameplate(ctx, h, cx, cy);
-      if (h.acted) UI.text(ctx, 'DONE', cx, cy + 34, 14, '#cfd8dc', 'center');
-    }
-    const cur = UI.tileCenter(game.cursor.x, game.cursor.y);
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
-    ctx.strokeRect(cur.cx - UI.TILE / 2 + 2, cur.cy - UI.TILE / 2 + 2, UI.TILE - 4, UI.TILE - 4);
-
-    UI.turnOrderPanel(ctx, [...game.heroes, ...game.pests], hero?.id);
-    let forecast = null, title = '';
-    if (hero && game.previewTarget) {
-      forecast = game.forecastFor(hero, game.previewTarget, game.abilityMode);
-      title = `${hero.name} → ${game.previewTarget.name}`;
-    }
-    UI.forecastPanel(ctx, title, forecast, hero ? [
-      `${hero.name} · ${hero.cls}`,
-      `HP ${hero.hp}/${hero.maxHp} · MOVE ${hero.move} · ATK ${hero.atk}`,
-      'Blue = move · Red frame = attack',
-      'Click a pest to forecast, again to shove',
-      game.abilityMode ? `ABILITY: ${game.abilityMode.name}` : 'A = ability · U undo · W wait',
-    ] : [
-      `STAGE ${game.stage.n} ${game.stage.name}`,
-      objectiveText(game.stage),
-      'Click a hero to move + shove',
-      'Red tiles = pest danger zone',
-      '!n = telegraphed pest damage',
-    ]);
-    UI.objectivesPanel(ctx, game.objectiveLines());
-    UI.battleLogPanel(ctx, game.log);
-    UI.actionButtons(ctx, buttons);
-    UI.legendStrip(ctx, legendStripText(), biome.frame);
-    if (game.banner && game.screen === 'battle') UI.consequenceBanner(ctx, game.banner);
-  }
-
-  function drawSquad() {
-    ctx.fillStyle = '#123d24'; ctx.fillRect(0, 0, UI.VIEW_W, UI.VIEW_H);
-    UI.headlineStrip(ctx, 'SQUAD + BOONS', '16 HEROES · 32 ABILITIES · 24 STAGES', campaignProgressText(save), '#123d24');
-    const unlocked = unlockedHeroes(save.cleared).map((h) => h.id);
-    HEROES.forEach((h, i) => {
-      const x = 24 + (i % 8) * 154, y = 76 + Math.floor(i / 8) * 232;
-      const inSquad = save.squad.includes(h.id);
-      const locked = !unlocked.includes(h.id);
-      UI.roundRect(ctx, x, y, 144, 218, 14, locked ? '#37474f' : inSquad ? '#fff6dd' : '#1e5c36',
-        inSquad ? UI.GOLD : '#2e6b42');
-      drawHeroSprite(ctx, h, x + 72, y + 74, 92);
-      UI.text(ctx, h.name, x + 72, y + 140, 24, locked ? '#90a4ae' : inSquad ? '#17301e' : UI.CREAM, 'center');
-      UI.text(ctx, h.cls, x + 72, y + 166, 15, locked ? '#90a4ae' : inSquad ? '#4a5d4f' : '#c8e6c9', 'center');
-      UI.text(ctx, locked ? `STAGE ${h.unlockStage}` : `HP ${h.hp} ATK ${h.atk} MOV ${h.move}`,
-        x + 72, y + 192, 15, locked ? '#90a4ae' : inSquad ? '#17301e' : UI.GOLD, 'center');
-    });
-    if (game.boonDraft.length > 0) {
-      UI.text(ctx, 'CHOOSE A BOON', 640, 566, 30, UI.GOLD, 'center');
-      game.boonDraft.forEach((b, i) => {
-        const x = 170 + i * 330, y = 596;
-        b.rect = { x, y, w: 300, h: 128 };
-        UI.roundRect(ctx, x, y, 300, 128, 14, '#fff6dd', UI.GOLD);
-        UI.text(ctx, b.name, x + 150, y + 36, 26, '#17301e', 'center');
-        UI.text(ctx, b.text, x + 150, y + 78, 17, '#4a5d4f', 'center');
-      });
-    } else {
-      UI.text(ctx, '16 PESTS · 4 BOSSES · ASCENSION 0–10 — CLICK 4 HEROES, ENTER TO FIGHT',
-        640, 620, 28, UI.CREAM, 'center');
-    }
-    UI.legendStrip(ctx, legendStripText(), '#123d24');
-  }
-
-  function drawEnd(victory) {
-    drawBattle();
-    ctx.fillStyle = 'rgba(10,30,18,0.82)'; ctx.fillRect(0, 52, UI.VIEW_W, 678);
-    UI.text(ctx, victory ? 'VICTORY' : 'DEFEAT', 640, 170, 92, victory ? UI.GOLD : '#ff8a75', 'center');
-    if (victory) {
-      UI.consequenceBanner(ctx, game.banner, 240);
-      const sproutsSaved = game.sprouts.filter((s) => s.hp > 0).length;
-      UI.text(ctx, `GRADE ${game.lastGrade}`, 640, 380, 72, '#ffffff', 'center');
-      UI.text(ctx, `ROUNDS ${Math.min(game.round, game.stage.rounds)}/${game.stage.rounds} · SPROUTS ${sproutsSaved}/${game.sprouts.length} · SHOVES ${game.stats.shoves} · HAZARD DMG ${game.stats.hazardDamage}`,
-        640, 460, 30, UI.CREAM, 'center');
-      UI.text(ctx, '16 HEROES · 32 ABILITIES · 24 STAGES · 16 PESTS · 4 BOSSES', 640, 530, 30, UI.GOLD, 'center');
-      UI.text(ctx, 'ENTER — CHOOSE BOON + SQUAD', 640, 620, 28, '#ffffff', 'center');
-    } else {
-      UI.text(ctx, game.banner, 640, 330, 40, '#ffffff', 'center');
-      UI.text(ctx, 'ENTER — RETRY STAGE · S — SQUAD', 640, 440, 30, UI.CREAM, 'center');
-    }
-  }
-
-  function render() {
-    if (game.screen === 'squad') drawSquad();
-    else if (game.screen === 'victory') drawEnd(true);
-    else if (game.screen === 'defeat') drawEnd(false);
-    else drawBattle();
-  }
-
-  function clickTile(tile) {
-    game.cursor = tile;
-    const heroAt = game.livingHeroes().find((h) => h.x === tile.x && h.y === tile.y);
-    const pestAt = game.livingPests().find((p) => p.x === tile.x && p.y === tile.y);
-    const hero = game.selected;
-    if (hero && pestAt && !hero.acted &&
-        manhattan(hero, pestAt) <= (game.abilityMode?.range ?? effectiveRange(game.map, hero)) &&
-        manhattan(hero, pestAt) >= 1) {
-      if (game.previewTarget === pestAt) {
-        const ability = game.abilityMode;
-        if (ability && (ability.kind === 'heal' || ability.kind === 'buff')) game.useSupportAbility(hero, ability, pestAt);
-        else game.attackPest(hero, pestAt, ability);
-      } else game.previewTarget = pestAt;
-      return;
-    }
-    if (hero && game.abilityMode && (game.abilityMode.kind === 'heal' || game.abilityMode.kind === 'buff')) {
-      const allyAt = heroAt || game.sprouts.find((s) => s.x === tile.x && s.y === tile.y && s.hp > 0);
-      game.useSupportAbility(hero, game.abilityMode, allyAt || hero);
-      return;
-    }
-    if (heroAt && !heroAt.acted) { game.selectHero(heroAt); return; }
-    if (hero && game.moveHero(hero, tile.x, tile.y)) return;
-    if (pestAt) game.message = `${pestAt.name} HP ${pestAt.hp}/${pestAt.maxHp}`;
-  }
-
-  function pressButton(id) {
-    const hero = game.selected;
-    if (id === 'end') game.endPlayerPhase();
-    else if (id === 'danger') game.dangerOn = !game.dangerOn;
-    else if (id === 'undo') game.undoMove();
-    else if (id === 'wait' && hero) game.waitHero(hero);
-    else if (id === 'squad') game.screen = 'squad';
-    else if (id === 'ability' && hero) {
-      const ready = hero.abilities.map(abilityById).filter((a) => (hero.cooldowns[a.id] || 0) <= 0);
-      if (ready.length === 0) { game.pushLog('Abilities on cooldown'); return; }
-      const idx = game.abilityMode ? ready.indexOf(game.abilityMode) : -1;
-      game.abilityMode = ready[(idx + 1) % ready.length];
-      game.previewTarget = null;
-      game.pushLog(`Ability ready: ${game.abilityMode.name} — ${game.abilityMode.text}`);
-    }
-  }
-
-  canvas.addEventListener('click', (ev) => {
-    const rect = canvas.getBoundingClientRect();
-    const px = (ev.clientX - rect.left) * (UI.VIEW_W / rect.width);
-    const py = (ev.clientY - rect.top) * (UI.VIEW_H / rect.height);
-    if (game.screen === 'squad') {
-      for (const b of game.boonDraft) {
-        if (b.rect && px >= b.rect.x && px <= b.rect.x + b.rect.w && py >= b.rect.y && py <= b.rect.y + b.rect.h) {
-          game.chooseBoon(b.id); render(); return;
-        }
-      }
-      const unlocked = unlockedHeroes(save.cleared).map((h) => h.id);
-      HEROES.forEach((h, i) => {
-        const x = 24 + (i % 8) * 154, y = 76 + Math.floor(i / 8) * 232;
-        if (px >= x && px <= x + 144 && py >= y && py <= y + 218 && unlocked.includes(h.id)) {
-          if (save.squad.includes(h.id)) {
-            if (save.squad.length > 1) save.squad = save.squad.filter((id) => id !== h.id);
-          } else if (save.squad.length < 4) save.squad.push(h.id);
-          storeSave(save);
-        }
-      });
-      render(); return;
-    }
-    if (game.screen !== 'battle') return;
-    for (const b of buttons) {
-      if (b.rect && px >= b.rect.x && px <= b.rect.x + b.rect.w && py >= b.rect.y && py <= b.rect.y + b.rect.h) {
-        pressButton(b.id); render(); return;
-      }
-    }
-    const tile = UI.pixelToTile(px, py);
-    if (tile) clickTile(tile);
-    render();
-  });
-
-  canvas.addEventListener('mousemove', (ev) => {
-    if (game.screen !== 'battle' || !game.selected) return;
-    const rect = canvas.getBoundingClientRect();
-    const px = (ev.clientX - rect.left) * (UI.VIEW_W / rect.width);
-    const py = (ev.clientY - rect.top) * (UI.VIEW_H / rect.height);
-    const tile = UI.pixelToTile(px, py);
-    if (!tile) return;
-    game.cursor = tile;
-    const pestAt = game.livingPests().find((p) => p.x === tile.x && p.y === tile.y);
-    if (pestAt && manhattan(game.selected, pestAt) <= effectiveRange(game.map, game.selected)) {
-      game.previewTarget = pestAt;
-    }
-    render();
-  });
-
-  document.addEventListener('keydown', (ev) => {
-    const k = ev.key.toLowerCase();
-    if (game.screen === 'victory' && k === 'enter') { game.screen = 'squad'; render(); return; }
-    if (game.screen === 'defeat' && k === 'enter') { game.startStage(game.stage.n); render(); return; }
-    if (game.screen === 'squad' && k === 'enter') {
-      if (save.squad.length === 4 && game.boonDraft.length === 0) game.startStage(save.stage);
-      render(); return;
-    }
-    if (game.screen !== 'battle') return;
-    if (k === 'arrowleft') game.cursor.x = Math.max(0, game.cursor.x - 1);
-    else if (k === 'arrowright') game.cursor.x = Math.min(GRID_W - 1, game.cursor.x + 1);
-    else if (k === 'arrowup') game.cursor.y = Math.max(0, game.cursor.y - 1);
-    else if (k === 'arrowdown') game.cursor.y = Math.min(GRID_H - 1, game.cursor.y + 1);
-    else if (k === 'enter' || k === ' ') clickTile({ ...game.cursor });
-    else if (k === 'e') pressButton('end');
-    else if (k === 'u') pressButton('undo');
-    else if (k === 'w') pressButton('wait');
-    else if (k === 'a') pressButton('ability');
-    else if (k === 'd') pressButton('danger');
-    else if (k === 's') pressButton('squad');
-    else if (k === 'r') game.startStage(game.stage.n);
-    else if (k === 'escape') { game.selected = null; game.previewTarget = null; game.abilityMode = null; }
-    render();
-  });
-
-  render();
+  refreshAllIntents(state);
+  selectHero(bram);
+  state.forecast = combatForecast(state, bram, boss);
+  return state;
 }
+
+// ---- rendering ----------------------------------------------------------
+function drawBoard() {
+  const fx = boonStackEffect(state.boons);
+  const danger = state.dangerOn ? dangerZoneTiles(state.grid, state.allUnits(), state.pests) : new Set();
+  for (let y = 0; y < boardRows; y++) {
+    for (let x = 0; x < boardCols; x++) {
+      const px = BOARD_X + x * TILE, py = BOARD_Y + y * TILE;
+      drawTerrainTile(ctx, state.grid[y][x], px, py, TILE, state.biome, x, y);
+      const terrain = terrainAt(state.grid, x, y);
+      if (terrain.hazard > 0) {
+        drawText(ctx, '+' + (terrain.hazard + fx.hazardBonus), px + TILE - 6, py + 13, 16, '#ffffff', 'right', 900);
+      } else if (terrain.key === 'hedge') {
+        drawText(ctx, '-20', px + TILE - 6, py + 13, 15, '#ffffff', 'right', 900);
+      } else if (terrain.key === 'high') {
+        drawText(ctx, 'HIGH', px + TILE / 2, py + 12, 12, '#5d3a17', 'center', 900);
+      }
+      if (danger.has(x + ',' + y)) {
+        ctx.strokeStyle = 'rgba(229,57,53,0.42)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(px + 6, py + TILE - 6);
+        ctx.lineTo(px + TILE - 6, py + 6);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(229,57,53,0.07)';
+        ctx.fillRect(px, py, TILE, TILE);
+      }
+    }
+  }
+  // Move range (blue) and attack range (red outlines on pests).
+  for (const tile of state.moveTiles) {
+    ctx.fillStyle = 'rgba(66,165,245,0.20)';
+    ctx.fillRect(BOARD_X + tile.x * TILE + 3, BOARD_Y + tile.y * TILE + 3, TILE - 6, TILE - 6);
+    ctx.strokeStyle = 'rgba(187,222,251,0.9)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(BOARD_X + tile.x * TILE + 3, BOARD_Y + tile.y * TILE + 3, TILE - 6, TILE - 6);
+  }
+  if (state.selected && !state.selected.acted) {
+    for (const pest of state.pests) {
+      if (pest.hp <= 0) continue;
+      if (manhattan(state.selected.x, state.selected.y, pest.x, pest.y) <= effectiveRange(state.selected)) {
+        ctx.strokeStyle = COLORS.redBright;
+        ctx.lineWidth = 4;
+        ctx.strokeRect(BOARD_X + pest.x * TILE + 2, BOARD_Y + pest.y * TILE + 2, TILE - 4, TILE - 4);
+      }
+    }
+  }
+  for (const sprout of state.sprouts) {
+    if (sprout.hp <= 0) continue;
+    const at = tileCenter(sprout.x, sprout.y);
+    drawSprout(ctx, at.px, at.py, 30, sprout.hp / sprout.maxHp);
+    nameplate(at.px, BOARD_Y + sprout.y * TILE + 4, 'SPROUT', sprout.hp / sprout.maxHp, '#2e7d32');
+  }
+  if (state.shrine && state.shrine.hp > 0) {
+    const at = tileCenter(state.shrine.x, state.shrine.y);
+    drawShrine(ctx, at.px, at.py, 32);
+    nameplate(at.px, BOARD_Y + state.shrine.y * TILE + 4, 'SHRINE', state.shrine.hp / state.shrine.maxHp, '#546e7a');
+  }
+  const units = [...state.heroes, ...state.pests].filter((u) => u.hp > 0)
+    .sort((a, b) => a.y - b.y);
+  for (const unit of units) drawUnit(unit);
+  if (state.forecast) drawShoveArrow(state.forecast);
+  // Keyboard cursor.
+  ctx.strokeStyle = COLORS.gold;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(BOARD_X + state.cursor.x * TILE + 1, BOARD_Y + state.cursor.y * TILE + 1, TILE - 2, TILE - 2);
+}
+
+function nameplate(cx, topY, label, hpFrac, barColor) {
+  ctx.font = '800 11.5px system-ui, sans-serif';
+  const w = Math.max(50, ctx.measureText(label).width + 11);
+  panelBox(ctx, cx - w / 2, topY, w, 16, 'rgba(8,30,14,0.88)', null);
+  drawText(ctx, label, cx, topY + 8.5, 11.5, '#ffffff', 'center', 800);
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(cx - w / 2, topY + 17, w, 5);
+  ctx.fillStyle = hpFrac > 0.35 ? barColor : COLORS.redBright;
+  ctx.fillRect(cx - w / 2, topY + 17, w * Math.max(0, hpFrac), 5);
+}
+
+function drawUnit(unit) {
+  const at = tileCenter(unit.x, unit.y);
+  const bob = unit.acted ? 0 : Math.sin(juice.clock / 420 + unit.x * 1.7 + unit.y) * 1.6;
+  if (state.selected && state.selected.uid === unit.uid) {
+    ctx.beginPath();
+    ctx.ellipse(at.px, at.py + 26, 30, 10, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = COLORS.gold;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+  if (unit.kind === 'hero') {
+    drawHeroSprite(ctx, heroById(unit.refId), at.px, at.py + 4 + bob, 30);
+  } else {
+    drawPestSprite(ctx, pestKindById(unit.refId), at.px, at.py + 4 + bob, 30, unit.boss);
+  }
+  if (unit.acted) {
+    ctx.fillStyle = 'rgba(10,25,12,0.35)';
+    ctx.fillRect(BOARD_X + unit.x * TILE, BOARD_Y + unit.y * TILE, TILE, TILE);
+  }
+  const label = unit.boss ? unit.name : unit.name.split(' ').pop();
+  nameplate(at.px, BOARD_Y + unit.y * TILE + 2, label, unit.hp / unit.maxHp,
+    unit.kind === 'hero' ? '#66bb6a' : '#e53935');
+  if (unit.kind === 'pest' && unit.intent) {
+    const bx = BOARD_X + (unit.x + 1) * TILE - 14;
+    const by = BOARD_Y + unit.y * TILE + 30;
+    ctx.beginPath();
+    ctx.arc(bx, by, 13, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.red;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    drawText(ctx, '!' + unit.intent.damage, bx, by + 1, 14, '#ffffff', 'center', 900);
+  }
+  if (unit.snared > 0) {
+    pill(ctx, 'SNARED', at.px - 30, BOARD_Y + (unit.y + 1) * TILE - 24, 11, COLORS.blue, '#ffffff');
+  }
+  if (unit.bait) {
+    pill(ctx, 'BAIT', at.px - 24, BOARD_Y + (unit.y + 1) * TILE - 24, 11, '#6a3d9a', '#ffffff');
+  }
+}
+
+// Big gold arrow: defender -> landing hazard tile, with the hazard tag.
+function drawShoveArrow(forecast) {
+  const from = tileCenter(forecast.defender.x, forecast.defender.y);
+  const to = tileCenter(forecast.landing.x, forecast.landing.y);
+  if (from.px === to.px && from.py === to.py) return;
+  ctx.save();
+  ctx.strokeStyle = COLORS.gold;
+  ctx.fillStyle = COLORS.gold;
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 5;
+  const dx = Math.sign(to.px - from.px), dy = Math.sign(to.py - from.py);
+  const startX = from.px + dx * 30, startY = from.py + dy * 30;
+  const endX = to.px - dx * 16, endY = to.py - dy * 16;
+  ctx.beginPath();
+  ctx.moveTo(startX, startY);
+  ctx.lineTo(endX, endY);
+  ctx.stroke();
+  const angle = Math.atan2(endY - startY, endX - startX);
+  ctx.beginPath();
+  ctx.moveTo(endX + Math.cos(angle) * 22, endY + Math.sin(angle) * 22);
+  ctx.lineTo(endX + Math.cos(angle + 2.55) * 20, endY + Math.sin(angle + 2.55) * 20);
+  ctx.lineTo(endX + Math.cos(angle - 2.55) * 20, endY + Math.sin(angle - 2.55) * 20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  if (forecast.hazard > 0) {
+    const tag = forecast.hazardLabel + ' -' + forecast.hazard;
+    ctx.font = '900 19px system-ui, sans-serif';
+    const w = ctx.measureText(tag).width + 20;
+    panelBox(ctx, to.px - w / 2, to.py - 52, w, 30, COLORS.red, COLORS.gold);
+    drawText(ctx, tag, to.px, to.py - 36, 19, '#ffffff', 'center', 900);
+  }
+}
+
+function drawJuice() {
+  for (const p of juice.particles) {
+    const age = juice.clock - p.born;
+    if (age > p.life) continue;
+    const t = age / 1000;
+    ctx.globalAlpha = 1 - age / p.life;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x + p.vx * t, p.y + p.vy * t + 190 * t * t, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  for (const pop of juice.pops) {
+    const age = juice.clock - pop.born;
+    if (age > 1100) continue;
+    const rise = age / 16;
+    ctx.globalAlpha = age > 800 ? 1 - (age - 800) / 300 : 1;
+    drawText(ctx, pop.text, pop.x, pop.y - rise, pop.big ? 34 : 24, pop.color, 'center', 900);
+  }
+  ctx.globalAlpha = 1;
+  juice.particles = juice.particles.filter((p) => juice.clock - p.born <= p.life);
+  juice.pops = juice.pops.filter((p) => juice.clock - p.born <= 1100);
+}
+
+export function render() {
+  ctx.save();
+  if (juice.trauma > 0.01) {
+    const shake = juice.trauma * juice.trauma * 9;
+    ctx.translate(Math.sin(juice.clock / 31) * shake, Math.cos(juice.clock / 27) * shake);
+  }
+  ctx.fillStyle = state.biome ? state.biome.frame : COLORS.frame;
+  ctx.fillRect(-12, -12, VIEW_W + 24, VIEW_H + 24);
+  drawTopBar(ctx, state);
+  if (state.screen === 'squad') {
+    clickRects = drawSquadScreen(ctx, state);
+  } else {
+    drawBoard();
+    clickRects = drawSidePanel(ctx, state);
+    if (state.screen === 'victory') drawVictoryScreen(ctx, state);
+    if (state.screen === 'defeat') drawDefeatScreen(ctx, state);
+  }
+  drawJuice();
+  drawLegendStrip(ctx);
+  ctx.restore();
+}
+
+// ---- input --------------------------------------------------------------
+function handleButton(id) {
+  if (id === 'undo') undoTurn();
+  else if (id === 'danger') state.dangerOn = !state.dangerOn;
+  else if (id === 'endturn') endTurn();
+  else if (id === 'ability') useAbility();
+  else if (id === 'wait') {
+    if (state.selected) { state.selected.acted = true; logLine(state.selected.name + ' waits'); state.forecast = null; }
+  } else if (id === 'squad') {
+    state.screen = 'squad';
+  }
+}
+
+function clickTile(x, y) {
+  state.cursor = { x, y };
+  const unit = unitAt(state.allUnits(), x, y);
+  if (unit && unit.kind === 'hero') { selectHero(unit); return; }
+  const hero = state.selected;
+  if (!hero) return;
+  if (unit && unit.kind === 'pest') {
+    if (manhattan(hero.x, hero.y, unit.x, unit.y) <= effectiveRange(hero) && !hero.acted) {
+      if (state.forecast && state.forecast.defender.uid === unit.uid) confirmShove();
+      else state.forecast = combatForecast(state, hero, unit);
+    }
+    return;
+  }
+  if (tryMove(hero, x, y)) state.forecast = null;
+}
+
+canvas.addEventListener('click', (event) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (event.clientX - rect.left) * (VIEW_W / rect.width);
+  const my = (event.clientY - rect.top) * (VIEW_H / rect.height);
+  const hit = clickRects.find((r) => mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h);
+  if (hit) {
+    if (hit.id.startsWith('boon-')) {
+      const boonId = hit.id.slice(5);
+      if (state.screen === 'squad' && state.victory) advanceCampaign(boonId);
+      else { state.boons[boonId] = (state.boons[boonId] || 0) + 1; logLine('Boon taken: ' + boonId); }
+    } else if (hit.id.startsWith('bench-')) {
+      const benchId = hit.id.slice(6);
+      const slot = state.squadIds.length - 1;
+      const old = state.squadIds[slot];
+      state.squadIds[slot] = benchId;
+      const hero = state.heroes[slot];
+      const fresh = makeHeroInstance(benchId, hero.x, hero.y);
+      state.heroes[slot] = fresh;
+      logLine(benchId.toUpperCase() + ' swaps in for ' + old.toUpperCase());
+    } else if (!hit.id.startsWith('squad-')) {
+      handleButton(hit.id);
+    }
+    render();
+    return;
+  }
+  if (state.screen === 'victory') { state.screen = 'squad'; render(); return; }
+  if (state.screen !== 'battle') return;
+  const tx = Math.floor((mx - BOARD_X) / TILE);
+  const ty = Math.floor((my - BOARD_Y) / TILE);
+  if (tx >= 0 && ty >= 0 && tx < boardCols && ty < boardRows) clickTile(tx, ty);
+  render();
+});
+
+window.addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
+  if (state.screen === 'victory' && (key === 'enter' || key === ' ')) {
+    state.screen = 'squad';
+  } else if (state.screen === 'squad' && key === 'enter') {
+    if (state.victory) advanceCampaign(null);
+    else state.screen = 'battle';
+  } else if (key === 'r') {
+    state = newBattle(state.stageIndex, { boons: state.boons, squadIds: state.squadIds, ascension: state.ascension });
+  } else if (state.screen === 'battle') {
+    if (key === 'arrowleft') state.cursor.x = Math.max(0, state.cursor.x - 1);
+    else if (key === 'arrowright') state.cursor.x = Math.min(boardCols - 1, state.cursor.x + 1);
+    else if (key === 'arrowup') state.cursor.y = Math.max(0, state.cursor.y - 1);
+    else if (key === 'arrowdown') state.cursor.y = Math.min(boardRows - 1, state.cursor.y + 1);
+    else if (key === 'enter' || key === ' ') clickTile(state.cursor.x, state.cursor.y);
+    else if (key === 'z' || key === 'u') undoTurn();
+    else if (key === 'a') useAbility();
+    else if (key === 'w') handleButton('wait');
+    else if (key === 'd') handleButton('danger');
+    else if (key === 'e') endTurn();
+    else if (key === 's') state.screen = 'squad';
+    else if (key === 'escape') { state.forecast = null; state.selected = null; state.moveTiles = []; }
+  }
+  render();
+});
+
+// ---- deterministic hooks + playtest ------------------------------------
+export function renderGameToText() {
+  const heroes = state.heroes.map((h) => h.name + ' ' + h.hp + '/' + h.maxHp + ' @' + h.x + ',' + h.y).join('; ');
+  const pests = state.pests.filter((p) => p.hp > 0)
+    .map((p) => p.name + ' ' + p.hp + '/' + p.maxHp + ' @' + p.x + ',' + p.y
+      + (p.intent ? ' !' + p.intent.damage + '>' + p.intent.targetName : '')).join('; ');
+  return [
+    'Sproutguard stage ' + (state.stageIndex + 1) + '/' + stageCount + ' ' + state.stageName,
+    'screen=' + state.screen + ' round=' + state.round + '/' + state.roundLimit
+      + ' objective=' + state.objective + ' ascension=' + state.ascension,
+    'hazardDamageTotal=' + state.hazardDamageTotal + ' shoveCount=' + state.shoveCount
+      + ' heroDeaths=' + state.heroDeaths,
+    'heroes: ' + heroes,
+    'pests: ' + pests,
+    'log: ' + state.log.slice(-3).join(' | '),
+  ].join('\n');
+}
+
+export function advanceTime(ms) {
+  const steps = Math.max(1, Math.round(ms / 16));
+  for (let i = 0; i < steps; i++) {
+    juice.clock += 16;
+    juice.trauma = Math.max(0, juice.trauma - 0.03);
+  }
+  render();
+  return juice.clock;
+}
+
+window.render_game_to_text = renderGameToText;
+window.advanceTime = advanceTime;
+
+// Scripted full-stage playtest: greedy heroes shove the nearest pest,
+// preferring hazard landings. Exercises move/forecast/shove/undo/end
+// turn/enemy phase/victory through the real input paths.
+export function runPlaytest() {
+  state = newBattle(0, { boons: stagedBoons(), ascension: 0 });
+  const errors = [];
+  let guard = 0;
+  try {
+    undoTurn(); // empty-stack undo must be a safe no-op
+    while (state.screen === 'battle' && guard < 40) {
+      guard += 1;
+      for (const hero of state.heroes) {
+        if (state.screen !== 'battle' || hero.hp <= 0 || hero.acted) continue;
+        selectHero(hero);
+        let target = state.pests.filter((p) => p.hp > 0)
+          .sort((a, b) => manhattan(hero.x, hero.y, a.x, a.y) - manhattan(hero.x, hero.y, b.x, b.y))[0];
+        if (!target) break;
+        if (manhattan(hero.x, hero.y, target.x, target.y) > effectiveRange(hero)) {
+          const dest = state.moveTiles
+            .sort((a, b) => manhattan(a.x, a.y, target.x, target.y) - manhattan(b.x, b.y, target.x, target.y))[0];
+          if (dest) tryMove(hero, dest.x, dest.y);
+          selectHero(hero);
+          target = state.pests.filter((p) => p.hp > 0
+            && manhattan(hero.x, hero.y, p.x, p.y) <= effectiveRange(hero))
+            .sort((a, b) => {
+              const fa = combatForecast(state, hero, a);
+              const fb = combatForecast(state, hero, b);
+              return fb.hazard - fa.hazard || a.hp - b.hp;
+            })[0];
+        }
+        if (target && manhattan(hero.x, hero.y, target.x, target.y) <= effectiveRange(hero)) {
+          state.forecast = combatForecast(state, hero, target);
+          confirmShove();
+        } else {
+          hero.acted = true;
+        }
+      }
+      if (state.screen === 'battle') endTurn();
+    }
+  } catch (err) {
+    errors.push(String(err && err.stack || err));
+  }
+  advanceTime(500);
+  const result = {
+    screen: state.screen, rounds: state.round, guard,
+    hazardDamageTotal: state.hazardDamageTotal, shoveCount: state.shoveCount,
+    heroDeaths: state.heroDeaths, errors,
+    grade: state.victory ? state.victory.grade : null,
+    text: renderGameToText(),
+  };
+  window.__playtestResult = result;
+  const el = document.getElementById('playtest');
+  if (el) el.textContent = 'PLAYTEST ' + JSON.stringify(result);
+  document.title = 'PLAYTEST ' + result.screen + ' hazard=' + result.hazardDamageTotal
+    + ' shoves=' + result.shoveCount + ' errors=' + errors.length;
+  render();
+  return result;
+}
+
+// ---- boot ---------------------------------------------------------------
+const params = new URLSearchParams(window.location.search);
+if (params.has('shot')) {
+  stagedShot(Math.max(1, Math.min(4, Number(params.get('shot')) || 1)));
+} else if (params.has('stage')) {
+  state = newBattle(Math.max(0, Math.min(stageCount - 1, Number(params.get('stage')) || 0)));
+} else {
+  state = newBattle(campaign.stageIndex || 0);
+  // First paint is the cover moment: a forecast already on screen.
+  const bram = state.heroes[0];
+  selectHero(bram);
+}
+render();
+if (params.has('playtest')) runPlaytest();
+
+let lastFrame = performance.now();
+function frame(now) {
+  const dt = Math.min(64, now - lastFrame);
+  lastFrame = now;
+  if (juice.clock >= juice.hitPauseUntil) {
+    juice.clock += dt;
+    juice.trauma = Math.max(0, juice.trauma - dt / 550);
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

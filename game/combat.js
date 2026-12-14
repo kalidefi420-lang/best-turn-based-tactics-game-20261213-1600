@@ -1,105 +1,141 @@
-// Sproutguard v2 — combat forecasts, printed before every swing.
-// forecastHitChance itemises base / flank / cover / high ground so the panel
-// can show its arithmetic; counterattackCheck explains itself ("no counter —
-// shoved out of range"); hazard damage is added on top, never hidden.
+// Sproutguard v3 — combat.js
+// The forecast stack, printed in full before you commit — this panel is
+// the game. Hit chance is itemised (base 85, flank +15, high ground +5,
+// hedge cover -20, mark +20), crit comes from the hero + Keen Pruners,
+// and the damage line shows its arithmetic: attack + hazard = total,
+// with boss thorn weakness multiplying the hazard part. Hazard damage
+// and shove count are tracked all stage: they are the score, the grade
+// input, and the huge meter on the cover.
 
-import { coverModifierAt, hazardBonusAt, hazardNameAt, highGroundHitBonus, highGroundRangeBonus, terrainKindAt } from './terrain.js';
-import { manhattan, shoveDestination } from './pathfinding.js';
-import { pestHazardTaken } from './enemies.js';
-import { hazardBonusWithBoons, critChanceWithBoons } from './abilities.js';
+import { boonStackEffect } from './abilities.js';
+import { terrainAt, hazardDamageForTile, coverPenaltyAt, isHighGroundAt } from './terrain.js';
+import { manhattan, pushVector, shoveLanding } from './pathfinding.js';
 
 export const BASE_HIT_CHANCE = 85;
-export const FLANK_HIT_BONUS = 15;
-export const HIGH_GROUND_HIT_BONUS = 5;
-export const HEDGE_COVER_PENALTY = -20;
+export const FLANK_BONUS = 15;
+export const HIGH_GROUND_BONUS = 5;
+export const HEDGE_COVER_PENALTY = 20;
+export const hazardDamageGoalForGradeS = 40;
 
-export function flankBonus(map, attacker, target, allies) {
-  // Flanking: another ally stands adjacent to the target, splitting its guard.
-  return allies.some((a) => a.hp > 0 && a !== attacker &&
-    Math.abs(a.x - target.x) + Math.abs(a.y - target.y) === 1)
-    ? FLANK_HIT_BONUS : 0;
+export function highGroundBonus(grid, attacker) {
+  return isHighGroundAt(grid, attacker.x, attacker.y) ? HIGH_GROUND_BONUS : 0;
 }
 
-export function forecastHitChance(map, attacker, target, allies, opts = {}) {
-  const parts = [{ label: 'BASE', value: BASE_HIT_CHANCE }];
-  const flank = opts.forceFlank ? FLANK_HIT_BONUS : flankBonus(map, attacker, target, allies);
-  if (flank) parts.push({ label: 'FLANK', value: flank });
-  const high = highGroundHitBonus(map, attacker.x, attacker.y);
-  if (high) parts.push({ label: 'HIGH GROUND', value: high });
-  const cover = opts.ignoreCover ? 0 : coverModifierAt(map, target.x, target.y);
-  if (cover) parts.push({ label: 'HEDGE COVER', value: cover });
-  if (target.marked) parts.push({ label: 'MARKED', value: 10 });
-  const total = opts.cannotMiss ? 100
-    : Math.max(5, Math.min(100, parts.reduce((s, p) => s + p.value, 0)));
-  return { total, parts };
+// Flanked: another living hero stands adjacent to the defender, so the
+// pest is watching two angles at once.
+export function flankBonus(state, attacker, defender) {
+  const allyAdjacent = state.heroes.some(
+    (h) => h.hp > 0 && h.uid !== attacker.uid && manhattan(h.x, h.y, defender.x, defender.y) === 1,
+  );
+  return allyAdjacent ? FLANK_BONUS : 0;
 }
 
-export function forecastCritChance(attacker, boons, opts = {}) {
-  const base = critChanceWithBoons(attacker.crit || 10, boons);
-  return opts.doubleCrit ? Math.min(90, base * 2) : base;
+export function coverPenalty(grid, defender) {
+  return coverPenaltyAt(grid, defender.x, defender.y);
 }
 
-export function effectiveRange(map, attacker) {
-  return attacker.range + highGroundRangeBonus(map, attacker.x, attacker.y);
+// Bosses tear worse in thorn beds: thorn hazard x2, other hazards normal.
+export function thornWeaknessMultiplier(defender, terrainKey) {
+  if (terrainKey === 'thorns' && defender.weakThorns > 1) return defender.weakThorns;
+  return 1;
 }
 
-export function counterattackCheck(map, attacker, target, shoveTiles, units) {
-  if (target.hp <= 0) return { can: false, reason: 'NO COUNTER — TARGET DOWN' };
-  const dest = shoveDestination(map, attacker, target, shoveTiles, units);
-  const distAfter = manhattan(attacker, dest);
-  if (distAfter > target.range) {
-    return { can: false, reason: 'NO COUNTER — SHOVED OUT OF RANGE', dest };
-  }
-  if (target.snared) return { can: false, reason: 'NO COUNTER — SNARED', dest };
-  return { can: true, reason: `COUNTER ${target.atk} DMG`, dest };
-}
-
-// Full forecast object the UI panel renders: hit, crit, damage arithmetic
-// ("3 + THORNS 4 = 7"), counter verdict, and where the shove lands.
-export function combatForecast(map, attacker, target, allies, units, boons, opts = {}) {
-  const power = opts.power ?? attacker.atk;
-  const shoveTiles = opts.shove ?? attacker.shove ?? 1;
-  const dest = shoveDestination(map, attacker, target, shoveTiles, units);
-  let hazard = 0, hazardName = '';
-  if (dest.wallHit) { hazard = 2; hazardName = 'WALL'; }
-  const landed = hazardBonusAt(map, dest.x, dest.y);
-  if (landed > hazard) { hazard = landed; hazardName = hazardNameAt(map, dest.x, dest.y); }
-  if (target.pestId) {
-    const kind = hazardName === 'THORNS' ? 'thorns' : hazardName === 'POND' ? 'pond' : 'wall';
-    hazard = Math.round(hazard * pestHazardTaken(target, kind));
-  }
-  hazard = hazard > 0 ? hazardBonusWithBoons(hazard, boons) : 0;
-  const hit = forecastHitChance(map, attacker, target, allies, opts);
-  const crit = forecastCritChance(attacker, boons, opts);
-  const counter = counterattackCheck(map, attacker, target, shoveTiles, units);
-  const total = power + hazard;
+export function forecastHitChance(state, attacker, defender) {
+  const flank = flankBonus(state, attacker, defender);
+  const high = highGroundBonus(state.grid, attacker);
+  const cover = coverPenalty(state.grid, defender);
+  const mark = defender.marked || 0;
+  const raw = BASE_HIT_CHANCE + flank + high - cover + mark;
   return {
-    hit: hit.total, hitParts: hit.parts, crit,
-    power, hazard, hazardName, total,
-    damageLine: hazard > 0 ? `${power} + ${hazardName} ${hazard} = ${total}` : `${power} DMG`,
-    critTotal: total * 2,
-    counter, dest,
-    kills: total >= target.hp,
-    terrainUnderTarget: terrainKindAt(map, target.x, target.y),
+    base: BASE_HIT_CHANCE, flank, high, cover, mark,
+    hit: Math.max(5, Math.min(100, raw)),
   };
 }
 
-export function rollHit(rng, forecast) { return rng() * 100 < forecast.hit; }
-export function rollCrit(rng, forecast) { return rng() * 100 < forecast.crit; }
-
-export function applyDamage(target, amount, opts = {}) {
-  let dealt = amount;
-  if (target.guarding && !opts.ignoreGuard) dealt = Math.ceil(dealt / 2);
-  if (target.marked && opts.fromHero) dealt += 2;
-  target.hp = Math.max(0, target.hp - dealt);
-  return dealt;
+export function forecastCritChance(state, attacker) {
+  const fx = boonStackEffect(state.boons);
+  return Math.min(95, attacker.crit + fx.critBonus);
 }
 
-export function thornsReflectDamage(unit) {
-  return unit.thornVeil ? 3 : 0;
+// Counterattack verdict: a surviving pest counters only if it is still
+// adjacent after the shove. Shove it away (or into lethal thorns) and
+// the forecast proudly reads NO COUNTER.
+export function counterattackCheck(state, attacker, defender, landing, totalDamage) {
+  if (totalDamage >= defender.hp) return { counters: false, reason: 'LETHAL · NO COUNTER', damage: 0 };
+  if (manhattan(attacker.x, attacker.y, landing.x, landing.y) > defender.range) {
+    return { counters: false, reason: 'NO COUNTER — SHOVED', damage: 0 };
+  }
+  return { counters: true, reason: 'COUNTER ' + defender.atk + ' DMG', damage: defender.atk };
 }
-export function gradeForRun(roundsUsed, roundLimit, sproutsSaved, sproutsTotal, heroesDown) {
-  let score = 100 - roundsUsed * 4 - (sproutsTotal - sproutsSaved) * 18 - heroesDown * 12;
-  if (roundsUsed <= Math.ceil(roundLimit / 2)) score += 10;
-  return score >= 85 ? 'S' : score >= 70 ? 'A' : score >= 50 ? 'B' : 'C';
+
+// Full forecast for a shove attack: the exact object the panel renders.
+export function combatForecast(state, attacker, defender) {
+  const fx = boonStackEffect(state.boons);
+  const hitParts = forecastHitChance(state, attacker, defender);
+  const crit = forecastCritChance(state, attacker);
+  const vec = pushVector(attacker, defender);
+  const landing = shoveLanding(state.grid, state.allUnits(), defender, vec, fx.shoveTiles);
+  // Hazard is read off the landing tile, or the wall slammed into.
+  let hazardTile = { x: landing.x, y: landing.y };
+  let hazard = hazardDamageForTile(state.grid, landing.x, landing.y, fx.hazardBonus);
+  if (landing.slammed && landing.slammedInto && !landing.slammedInto.edge) {
+    const slamHazard = hazardDamageForTile(state.grid, landing.slammedInto.x, landing.slammedInto.y, fx.hazardBonus);
+    if (slamHazard > hazard) { hazard = slamHazard; hazardTile = landing.slammedInto; }
+  }
+  const hazardKey = terrainAt(state.grid, hazardTile.x, hazardTile.y).key;
+  const weakness = thornWeaknessMultiplier(defender, hazardKey);
+  const hazardTotal = hazard * weakness;
+  const attackDamage = attacker.atk + fx.shoveDamageBonus;
+  const total = attackDamage + hazardTotal;
+  const counter = counterattackCheck(state, attacker, defender, landing, total);
+  return {
+    attacker, defender, ...hitParts, crit,
+    attackDamage, hazard: hazardTotal, hazardKey, weakness,
+    hazardLabel: hazardTotal > 0 ? terrainAt(state.grid, hazardTile.x, hazardTile.y).label : 'NO HAZARD',
+    total, lethal: total >= defender.hp, counter, landing, vec,
+    arithmetic: attackDamage + ' + ' + (hazardTotal > 0
+      ? terrainAt(state.grid, hazardTile.x, hazardTile.y).label + ' ' + hazardTotal
+      : '0') + ' = ' + total,
+  };
+}
+
+// Resolve a confirmed shove. rng is a seeded function () -> [0,1) so
+// playtests and advanceTime hooks stay deterministic.
+export function resolveShove(state, attacker, defender, rng) {
+  const forecast = combatForecast(state, attacker, defender);
+  const roll = Math.floor(rng() * 100);
+  const critRoll = Math.floor(rng() * 100);
+  const hit = roll < forecast.hit;
+  const crit = hit && critRoll < forecast.crit;
+  const result = { forecast, hit, crit, damage: 0, hazardDamage: 0, killed: false, counterDamage: 0 };
+  if (!hit) return result;
+  result.hazardDamage = crit ? forecast.hazard * 2 : forecast.hazard;
+  result.damage = forecast.attackDamage + result.hazardDamage;
+  defender.hp -= result.damage;
+  defender.x = forecast.landing.x;
+  defender.y = forecast.landing.y;
+  state.shoveCount += 1;
+  state.hazardDamageTotal += result.hazardDamage;
+  result.killed = defender.hp <= 0;
+  if (!result.killed && forecast.counter.counters) {
+    attacker.hp -= forecast.counter.damage;
+    result.counterDamage = forecast.counter.damage;
+  }
+  return result;
+}
+
+// Grade S: nobody died, every sprout standing, and the hazard engine
+// actually ran (40+ hazard damage). Shown on the victory screen with
+// the quantified consequence line.
+export function gradeSClearCheck(stats) {
+  return stats.heroDeaths === 0
+    && stats.sproutsAlive === stats.sproutsTotal
+    && stats.hazardDamageTotal >= hazardDamageGoalForGradeS;
+}
+
+export function stageGrade(stats) {
+  if (gradeSClearCheck(stats)) return 'S';
+  if (stats.heroDeaths === 0 && stats.sproutsAlive >= stats.sproutsTotal - 1) return 'A';
+  if (stats.sproutsAlive >= 1) return 'B';
+  return 'C';
 }

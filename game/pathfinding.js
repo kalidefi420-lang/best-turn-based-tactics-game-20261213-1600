@@ -1,110 +1,128 @@
-// Sproutguard v2 — grid pathfinding and range overlays.
-// Move range is a Dijkstra flood over terrain move costs; attack range is
-// Manhattan distance plus the raised-bed bonus. Danger zone = every tile a
-// pest can reach and hit next phase, computed from telegraphed intents.
+// Sproutguard v3 — pathfinding.js
+// Grid maths: BFS move ranges (blue tiles), attack ranges (red outlines),
+// the danger zone (every tile a pest can reach + hit next round, hatched
+// red), and push vectors for shoves. Angles are the game, so the push
+// direction is always attacker -> defender, extended by Long Haft tiles.
 
-import { GRID_W, GRID_H, moveCostAt, blocksMovement } from './terrain.js';
+import { boardCols, boardRows, terrainAt } from './terrain.js';
 
-export function key(x, y) { return `${x},${y}`; }
-export function manhattan(a, b) { return Math.abs(a.x - b.x) + Math.abs(a.y - b.y); }
-export function inGrid(x, y) { return x >= 0 && y >= 0 && x < GRID_W && y < GRID_H; }
-export function neighbours(x, y) {
-  return [{ x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 }]
-    .filter((p) => inGrid(p.x, p.y));
-}
-export function occupiedKeys(units, except) {
-  const set = new Set();
-  for (const u of units) if (u.hp > 0 && u !== except) set.add(key(u.x, u.y));
-  return set;
+export function manhattan(ax, ay, bx, by) {
+  return Math.abs(ax - bx) + Math.abs(ay - by);
 }
 
-// Tiles a unit can end its move on, with the path cost to each.
-export function moveRangeTiles(map, unit, units, budget) {
-  const blocked = occupiedKeys(units, unit);
-  const best = new Map([[key(unit.x, unit.y), 0]]);
+export function inBoard(x, y) {
+  return x >= 0 && y >= 0 && x < boardCols && y < boardRows;
+}
+
+export function unitAt(units, x, y) {
+  return units.find((u) => u.hp > 0 && u.x === x && u.y === y) || null;
+}
+
+// Tiles a unit can move to this activation. Walls/sprouts/shrine block,
+// other units block, hazard tiles are walkable (heroes brave them too).
+export function reachableTiles(grid, units, unit) {
+  const seen = new Map();
   const queue = [{ x: unit.x, y: unit.y, cost: 0 }];
-  while (queue.length > 0) {
-    queue.sort((a, b) => a.cost - b.cost);
+  seen.set(unit.x + ',' + unit.y, 0);
+  while (queue.length) {
     const cur = queue.shift();
-    for (const n of neighbours(cur.x, cur.y)) {
-      if (blocksMovement(map, n.x, n.y) || blocked.has(key(n.x, n.y))) continue;
-      const cost = cur.cost + moveCostAt(map, n.x, n.y);
-      if (cost > budget) continue;
-      if (best.has(key(n.x, n.y)) && best.get(key(n.x, n.y)) <= cost) continue;
-      best.set(key(n.x, n.y), cost);
-      queue.push({ x: n.x, y: n.y, cost });
+    if (cur.cost >= unit.mov) continue;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cur.x + dx, ny = cur.y + dy;
+      if (!inBoard(nx, ny)) continue;
+      const key = nx + ',' + ny;
+      if (seen.has(key)) continue;
+      if (!terrainAt(grid, nx, ny).passable) continue;
+      const blocker = unitAt(units, nx, ny);
+      if (blocker && blocker.uid !== unit.uid) continue;
+      seen.set(key, cur.cost + 1);
+      queue.push({ x: nx, y: ny, cost: cur.cost + 1 });
     }
   }
-  return best;
+  seen.delete(unit.x + ',' + unit.y);
+  return [...seen.keys()].map((k) => {
+    const [x, y] = k.split(',').map(Number);
+    return { x, y };
+  });
 }
 
-// Shortest path (list of tiles) from unit to a target tile, or null.
-export function findPath(map, unit, units, tx, ty, budget) {
-  const blocked = occupiedKeys(units, unit);
-  const prev = new Map();
-  const best = new Map([[key(unit.x, unit.y), 0]]);
-  const queue = [{ x: unit.x, y: unit.y, cost: 0 }];
-  while (queue.length > 0) {
-    queue.sort((a, b) => a.cost - b.cost);
-    const cur = queue.shift();
-    if (cur.x === tx && cur.y === ty) break;
-    for (const n of neighbours(cur.x, cur.y)) {
-      if (blocksMovement(map, n.x, n.y) || blocked.has(key(n.x, n.y))) continue;
-      const cost = cur.cost + moveCostAt(map, n.x, n.y);
-      if (cost > budget) continue;
-      if (best.has(key(n.x, n.y)) && best.get(key(n.x, n.y)) <= cost) continue;
-      best.set(key(n.x, n.y), cost);
-      prev.set(key(n.x, n.y), cur);
-      queue.push({ x: n.x, y: n.y, cost });
-    }
-  }
-  if (!best.has(key(tx, ty))) return null;
-  const path = [];
-  let cur = { x: tx, y: ty };
-  while (cur) { path.unshift(cur); cur = prev.get(key(cur.x, cur.y)); }
-  return path;
-}
-
-// Tiles inside weapon range from a position (attack overlay, distinct colour).
-export function attackRangeTiles(x, y, range) {
+// Attack range ring: Manhattan distance 1..range (high ground +1 handled
+// by the caller passing an effective range).
+export function attackRangeTiles(unit, effectiveRange) {
   const tiles = [];
-  for (let ty = 0; ty < GRID_H; ty++) {
-    for (let tx = 0; tx < GRID_W; tx++) {
-      const d = Math.abs(tx - x) + Math.abs(ty - y);
-      if (d >= 1 && d <= range) tiles.push({ x: tx, y: ty });
+  for (let y = 0; y < boardRows; y++) {
+    for (let x = 0; x < boardCols; x++) {
+      const d = manhattan(unit.x, unit.y, x, y);
+      if (d >= 1 && d <= effectiveRange) tiles.push({ x, y });
     }
   }
   return tiles;
 }
 
-// Every tile any living pest could hit next phase: move flood + weapon range.
-export function dangerZoneTiles(map, pests, units) {
+// Danger zone: union over living pests of (move range + attack range).
+// Snared pests threaten only their own attack ring. This overlay is what
+// "experiment with angles" looks like — stand outside the hatch or eat
+// the telegraphed hit.
+export function dangerZoneTiles(grid, units, pests) {
   const danger = new Set();
   for (const pest of pests) {
-    if (pest.hp <= 0 || pest.snared) continue;
-    const reach = moveRangeTiles(map, pest, units, pest.move);
-    for (const k of reach.keys()) {
-      const [x, y] = k.split(',').map(Number);
-      for (const t of attackRangeTiles(x, y, pest.range)) danger.add(key(t.x, t.y));
+    if (pest.hp <= 0) continue;
+    const reach = (pest.snared > 0 ? 0 : pest.mov) + pest.range;
+    for (let y = 0; y < boardRows; y++) {
+      for (let x = 0; x < boardCols; x++) {
+        if (manhattan(pest.x, pest.y, x, y) <= reach) danger.add(x + ',' + y);
+      }
     }
   }
   return danger;
 }
 
-export function shoveDestination(map, attacker, target, tiles, units) {
-  const dx = Math.sign(target.x - attacker.x);
-  const dy = Math.sign(target.y - attacker.y);
-  const stepX = Math.abs(target.x - attacker.x) >= Math.abs(target.y - attacker.y) ? dx : 0;
-  const stepY = stepX === 0 ? dy : 0;
-  let x = target.x, y = target.y, wallHit = false;
-  const blocked = occupiedKeys(units, target);
-  for (let i = 0; i < tiles; i++) {
-    const nx = x + stepX, ny = y + stepY;
-    if (!inGrid(nx, ny) || blocksMovement(map, nx, ny) || blocked.has(key(nx, ny))) {
-      wallHit = true;
-      break;
-    }
+// Push vector for a shove: sign of defender - attacker on the dominant
+// axis. Ranged shoves (Cob) push directly away from the attacker.
+export function pushVector(attacker, defender) {
+  const dx = defender.x - attacker.x;
+  const dy = defender.y - attacker.y;
+  if (Math.abs(dx) >= Math.abs(dy)) return { dx: Math.sign(dx) || 1, dy: 0 };
+  return { dx: 0, dy: Math.sign(dy) || 1 };
+}
+
+// Where a shove of `tiles` ends: walk the vector until blocked. Returns
+// the landing tile, whether it slammed into something, and the slam tile
+// (wall/sprout/unit it hit) so hazard can be read off either.
+export function shoveLanding(grid, units, defender, vec, tiles) {
+  let x = defender.x, y = defender.y;
+  let slammedInto = null;
+  for (let step = 0; step < tiles; step++) {
+    const nx = x + vec.dx, ny = y + vec.dy;
+    if (!inBoard(nx, ny)) { slammedInto = { x: nx, y: ny, edge: true }; break; }
+    if (!terrainAt(grid, nx, ny).passable) { slammedInto = { x: nx, y: ny }; break; }
+    const blocker = unitAt(units, nx, ny);
+    if (blocker && blocker.uid !== defender.uid) { slammedInto = { x: nx, y: ny, unit: blocker }; break; }
     x = nx; y = ny;
   }
-  return { x, y, wallHit, moved: Math.abs(x - target.x) + Math.abs(y - target.y) };
+  return { x, y, slammed: !!slammedInto, slammedInto };
+}
+
+// Greedy step toward a target for pest AI: prefer tiles that reduce
+// distance, avoid hazard tiles when a same-distance safe tile exists
+// (pests learn — a little).
+export function stepToward(grid, units, unit, tx, ty, steps) {
+  let { x, y } = unit;
+  for (let i = 0; i < steps; i++) {
+    if (manhattan(x, y, tx, ty) <= unit.range) break;
+    let best = null, bestScore = Infinity;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (!inBoard(nx, ny)) continue;
+      if (!terrainAt(grid, nx, ny).passable) continue;
+      const blocker = unitAt(units, nx, ny);
+      if (blocker && blocker.uid !== unit.uid) continue;
+      const hazard = terrainAt(grid, nx, ny).hazard;
+      const score = manhattan(nx, ny, tx, ty) * 10 + hazard * 3;
+      if (score < bestScore) { bestScore = score; best = { x: nx, y: ny }; }
+    }
+    if (!best) break;
+    x = best.x; y = best.y;
+  }
+  return { x, y };
 }
