@@ -13,25 +13,25 @@ export const stageCount = 24;
 export const biomeCount = 4;
 
 export const BIOMES = [
-  { id: 'meadow',    name: 'MEADOW BEDS',  grassA: '#69a84f', grassB: '#5d9a45', frame: '#123d24' },
-  { id: 'dusk',      name: 'SHRINE DUSK',  grassA: '#7a8a4a', grassB: '#6b7a3e', frame: '#2a2140' },
-  { id: 'pondworks', name: 'PONDWORKS',    grassA: '#5f9e6e', grassB: '#51905f', frame: '#0f3440' },
-  { id: 'autumn',    name: 'AUTUMN BEDS',  grassA: '#9a8a44', grassB: '#8a7a38', frame: '#3d2412' },
+  { id: 'meadow',    name: 'MEADOW BEDS',  grassA: '#74b657', grassB: '#63a34a', frame: '#123d24' },
+  { id: 'dusk',      name: 'SHRINE DUSK',  grassA: '#86985a', grassB: '#75864c', frame: '#2a2140' },
+  { id: 'pondworks', name: 'PONDWORKS',    grassA: '#66ab78', grassB: '#579a67', frame: '#0f3440' },
+  { id: 'autumn',    name: 'AUTUMN BEDS',  grassA: '#a8944e', grassB: '#968442', frame: '#3d2412' },
 ];
 
 // Glyphs: . grass  T thorns+4  P pond+3  W wall+2  H hedge cover
 //         ^ high ground  S sprout  R shrine
 export const LAYOUTS = {
   meadow: [
-    '...H..T.P...',
-    'S....H.P.T..',
-    '..^H.....W..',
-    '....T.P..T..',
-    'S....^.TT...',
-    '...H....T...',
-    '..^.....W...',
-    'S...T..P....',
-    '....T...P.T.',
+    '..H...T.P...',
+    'S..T.H.P.T..',
+    '..^H..P..W..',
+    '.T..T.P..T..',
+    'S.H..^.TT...',
+    '..P.H...T...',
+    '..^..T..W...',
+    'S..H.T.P....',
+    '.T..T...P.T.',
   ],
   dusk: [
     '..H..P..T...',

@@ -53,9 +53,15 @@ export function isHighGroundAt(grid, x, y) {
   return terrainAt(grid, x, y).highGround;
 }
 
-export function legendEntries() {
+// Legend shows the arithmetic, not just the base: with Barbed Beds
+// stacked the tiles read +6/+5/+4, so the legend reads "+6 (4+2)".
+export function legendEntries(hazardBonus) {
+  const bonus = hazardBonus || 0;
+  const label = (name, base) => (bonus > 0
+    ? name + ' +' + (base + bonus) + ' (' + base + '+' + bonus + ')'
+    : name + ' +' + base);
   return [
-    'THORNS +4', 'POND +3', 'WALL +2',
+    label('THORNS', 4), label('POND', 3), label('WALL', 2),
     'HEDGE -20 HIT', 'HIGH +5 HIT', 'DANGER = REACH',
   ];
 }

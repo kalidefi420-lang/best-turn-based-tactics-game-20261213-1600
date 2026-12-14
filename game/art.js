@@ -415,25 +415,43 @@ export function drawTerrainTile(ctx, key, px, py, size, biome, gx, gy) {
   ctx.fillStyle = checker ? biome.grassA : biome.grassB;
   ctx.fillRect(px, py, size, size);
   const seed = (gx * 73 + gy * 149) % 97;
-  ctx.strokeStyle = 'rgba(20,60,25,0.35)';
-  ctx.lineWidth = 1.6;
-  for (let i = 0; i < 3; i++) {
-    const bx = px + ((seed * (i + 3)) % 80) / 100 * size + 4;
-    const by = py + ((seed * (i + 5)) % 75) / 100 * size + 8;
+  // Grass texture: blade tufts + occasional clover dots so plain tiles
+  // still read as a garden bed, not a flat square.
+  ctx.strokeStyle = 'rgba(18,64,24,0.5)';
+  ctx.lineWidth = 1.8;
+  for (let i = 0; i < 5; i++) {
+    const bx = px + ((seed * (i + 3)) % 82) / 100 * size + 4;
+    const by = py + ((seed * (i + 5)) % 78) / 100 * size + 10;
     ctx.beginPath();
     ctx.moveTo(bx, by);
-    ctx.lineTo(bx + 2.4, by - 6);
+    ctx.lineTo(bx - 2.6, by - 7);
+    ctx.moveTo(bx + 3, by);
+    ctx.lineTo(bx + 5.4, by - 6);
     ctx.stroke();
   }
+  if (seed % 3 === 0) {
+    ctx.fillStyle = 'rgba(255,249,196,0.85)';
+    for (let i = 0; i < 3; i++) {
+      ellipse(ctx, px + 12 + ((seed * (i + 6)) % 65) / 100 * size,
+        py + 14 + ((seed * (i + 8)) % 60) / 100 * size, 2.4, 2.4, 'rgba(255,249,196,0.85)');
+    }
+  }
   if (key === 'thorns') {
-    ctx.fillStyle = '#4a2c1a';
+    // Thorn bed: dark soil, tangled bramble vines, big pale spikes.
+    ctx.fillStyle = '#3d2412';
     ctx.fillRect(px + 2, py + 2, size - 4, size - 4);
-    ctx.fillStyle = '#5d3a22';
-    ctx.fillRect(px + 2, py + 2, size - 4, 7);
-    for (let i = 0; i < 7; i++) {
+    ctx.strokeStyle = '#2e5d2a';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(px + 4, py + 16 + i * 20);
+      ctx.bezierCurveTo(px + size * 0.35, py + 4 + i * 20, px + size * 0.65, py + 28 + i * 20, px + size - 4, py + 12 + i * 20);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 9; i++) {
       const tx = px + 8 + ((seed * (i + 2)) % 78) / 100 * (size - 16);
-      const ty = py + size - 8 - (i % 3) * 9;
-      const h = 20 + ((seed + i * 13) % 14);
+      const ty = py + size - 6 - (i % 3) * 10;
+      const h = 24 + ((seed + i * 13) % 16);
       ctx.beginPath();
       ctx.moveTo(tx - 5, ty);
       ctx.lineTo(tx + 1, ty - h);
@@ -450,18 +468,25 @@ export function drawTerrainTile(ctx, key, px, py, size, biome, gx, gy) {
       ctx.fillStyle = '#c62828'; ctx.fill();
     }
   } else if (key === 'pond') {
+    // Pond: sandy shore rim, blue water, white wave arcs, lily pad.
+    ctx.fillStyle = '#d9c08a';
+    ctx.fillRect(px + 2, py + 2, size - 4, size - 4);
     const grad = ctx.createLinearGradient(px, py, px, py + size);
-    grad.addColorStop(0, '#42a5f5');
+    grad.addColorStop(0, '#4fc3f7');
     grad.addColorStop(1, '#1565c0');
     ctx.fillStyle = grad;
-    ctx.fillRect(px + 2, py + 2, size - 4, size - 4);
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(px + 7, py + 7, size - 14, size - 14, 12);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 3;
     for (let i = 0; i < 3; i++) {
       ctx.beginPath();
-      ctx.arc(px + size / 2, py + 16 + i * 18, 13 - i * 2, 0.25 * Math.PI, 0.75 * Math.PI);
+      ctx.arc(px + size / 2 - 6, py + 20 + i * 17, 12 - i * 2, 0.2 * Math.PI, 0.8 * Math.PI);
       ctx.stroke();
     }
+    ellipse(ctx, px + size - 18, py + 17, 7, 5, '#43a047', '#2e6b30');
+    ellipse(ctx, px + size - 18, py + 15, 2.6, 2.6, '#f8bbd0');
   } else if (key === 'wall') {
     ctx.fillStyle = '#90a4ae';
     ctx.fillRect(px + 2, py + 2, size - 4, size - 4);
@@ -477,11 +502,14 @@ export function drawTerrainTile(ctx, key, px, py, size, biome, gx, gy) {
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
     ctx.fillRect(px + 2, py + 2, size - 4, 6);
   } else if (key === 'hedge') {
-    for (const [dx, dy, r] of [[0.3, 0.36, 0.3], [0.66, 0.3, 0.27], [0.48, 0.58, 0.34], [0.26, 0.68, 0.24], [0.72, 0.66, 0.25]]) {
+    // Hedge cover: near-black green canopy blobs, much darker than grass.
+    ctx.fillStyle = '#143d1e';
+    ctx.fillRect(px + 2, py + 2, size - 4, size - 4);
+    for (const [dx, dy, r] of [[0.3, 0.36, 0.32], [0.68, 0.3, 0.29], [0.48, 0.6, 0.36], [0.26, 0.7, 0.26], [0.74, 0.68, 0.27]]) {
       const grad = ctx.createRadialGradient(px + dx * size - 6, py + dy * size - 8, 3, px + dx * size, py + dy * size, r * size);
-      grad.addColorStop(0, '#388e3c');
-      grad.addColorStop(1, '#1b4d24');
-      ellipse(ctx, px + dx * size, py + dy * size, r * size, r * size * 0.9, grad, 'rgba(13,40,18,0.7)');
+      grad.addColorStop(0, '#2e7d32');
+      grad.addColorStop(1, '#0f3317');
+      ellipse(ctx, px + dx * size, py + dy * size, r * size, r * size * 0.92, grad, 'rgba(6,26,10,0.85)');
     }
     ctx.fillStyle = '#e53935';
     for (let i = 0; i < 5; i++) {
@@ -490,15 +518,33 @@ export function drawTerrainTile(ctx, key, px, py, size, biome, gx, gy) {
       ellipse(ctx, bx, by, 2.8, 2.8, '#e53935');
     }
   } else if (key === 'high') {
+    // High ground: raised bed rim with pine trees — the +5 hit perch
+    // reads instantly at shrink scale, no brown square.
     ctx.fillStyle = '#8d5a2b';
     ctx.fillRect(px + 2, py + 2, size - 4, size - 4);
-    ctx.fillStyle = '#a9713a';
-    ctx.fillRect(px + 7, py + 7, size - 14, size - 14);
-    ctx.fillStyle = checker ? '#7cb75a' : '#71ab50';
-    ctx.fillRect(px + 11, py + 11, size - 22, size - 22);
+    ctx.fillStyle = checker ? '#86c261' : '#7ab455';
+    ctx.fillRect(px + 8, py + 8, size - 16, size - 16);
     ctx.strokeStyle = '#5d3a17'; ctx.lineWidth = 2.4;
     ctx.strokeRect(px + 2, py + 2, size - 4, size - 4);
-    ctx.strokeRect(px + 11, py + 11, size - 22, size - 22);
+    const pine = (cx, baseY, h) => {
+      ctx.fillStyle = '#5d3a17';
+      ctx.fillRect(cx - 2.4, baseY - 7, 4.8, 8);
+      for (let layer = 0; layer < 3; layer++) {
+        const w = (h * 0.52) * (1 - layer * 0.24);
+        const topY = baseY - 7 - (layer + 1) * (h / 3);
+        ctx.beginPath();
+        ctx.moveTo(cx - w / 2, topY + h / 3);
+        ctx.lineTo(cx, topY);
+        ctx.lineTo(cx + w / 2, topY + h / 3);
+        ctx.closePath();
+        ctx.fillStyle = layer % 2 ? '#2e7d32' : '#1b5e20';
+        ctx.fill();
+        ctx.strokeStyle = '#123d16'; ctx.lineWidth = 1.4; ctx.stroke();
+      }
+    };
+    pine(px + 17, py + size - 9, 34);
+    pine(px + size - 16, py + size - 8, 40);
+    pine(px + size / 2 + 12, py + 30, 26);
   }
   ctx.strokeStyle = 'rgba(10,35,16,0.45)';
   ctx.lineWidth = 1;

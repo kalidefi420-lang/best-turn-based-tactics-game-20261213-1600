@@ -366,6 +366,9 @@ export function stagedShot(shot) {
     placeUnit(others[1], 9, 2, 9);   // spitter
     placeUnit(others[2], 10, 4, 12); // gnaw
     placeUnit(others[3], 9, 6, 7);   // wasp
+    state.pests.push(placeUnit(makePestInstance('beetle', 8, 3), 8, 3, 14));
+    state.pests.push(placeUnit(makePestInstance('moth', 2, 6), 2, 6, 10));
+    state.pests.push(placeUnit(makePestInstance('tick', 10, 7), 10, 7, 7));
     state.log = [
       'MIRA pinned SPITTER — snared',
       'GUS shoved GNAW into WALL +4',
@@ -408,6 +411,10 @@ export function stagedShot(shot) {
   placeUnit(others[2], 8, 1, 11);  // sluggo by the pond
   placeUnit(others[3], 8, 7, 13);  // caterpillar
   placeUnit(others[4], 10, 6, 6);  // mite
+  state.pests.push(placeUnit(makePestInstance('hopper', 4, 3), 4, 3, 10));
+  state.pests.push(placeUnit(makePestInstance('beetle', 7, 6), 7, 6, 16));
+  state.pests.push(placeUnit(makePestInstance('moth', 10, 3), 10, 3, 10));
+  state.pests.push(placeUnit(makePestInstance('tick', 1, 6), 1, 6, 7));
   state.log = [
     'TOMAS shoved SLUGGO into POND +5',
     'MIRA crits APHID for 6 (flank)',
@@ -436,8 +443,8 @@ function drawBoard() {
         drawText(ctx, 'HIGH', px + TILE / 2, py + 12, 12, '#5d3a17', 'center', 900);
       }
       if (danger.has(x + ',' + y)) {
-        ctx.strokeStyle = 'rgba(229,57,53,0.42)';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(229,57,53,0.30)';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(px + 6, py + TILE - 6);
         ctx.lineTo(px + TILE - 6, py + 6);
@@ -516,7 +523,9 @@ function drawUnit(unit) {
     ctx.fillStyle = 'rgba(10,25,12,0.35)';
     ctx.fillRect(BOARD_X + unit.x * TILE, BOARD_Y + unit.y * TILE, TILE, TILE);
   }
-  const label = unit.boss ? unit.name : unit.name.split(' ').pop();
+  const label = unit.boss
+    ? unit.name.split(' ')[0][0] + '. ' + unit.name.split(' ').pop()
+    : unit.name.split(' ').pop();
   nameplate(at.px, BOARD_Y + unit.y * TILE + 2, label, unit.hp / unit.maxHp,
     unit.kind === 'hero' ? '#66bb6a' : '#e53935');
   if (unit.kind === 'pest' && unit.intent) {
@@ -617,7 +626,7 @@ export function render() {
     if (state.screen === 'defeat') drawDefeatScreen(ctx, state);
   }
   drawJuice();
-  drawLegendStrip(ctx);
+  drawLegendStrip(ctx, state);
   ctx.restore();
 }
 

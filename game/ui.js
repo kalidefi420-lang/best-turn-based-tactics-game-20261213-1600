@@ -6,9 +6,10 @@
 // "SHOVE PESTS INTO THORNS — HAZARD DAMAGE WINS", and the forecast stack
 // underneath proves it with arithmetic.
 
-import { drawHeroSprite } from './art.js';
-import { heroById, benchFlexIds, roleTagline, HERO_ROSTER } from './units.js';
-import { abilitiesForHero, boonDraftChoices, boonStackSummary } from './abilities.js';
+import { drawHeroSprite, drawPestSprite } from './art.js';
+import { heroById, roleTagline, HERO_ROSTER } from './units.js';
+import { PEST_KINDS } from './enemies.js';
+import { abilitiesForHero, boonDraftChoices, boonStackSummary, boonStackEffect } from './abilities.js';
 import { legendEntries } from './terrain.js';
 
 export const VIEW_W = 1280;
@@ -69,10 +70,10 @@ export function drawTopBar(ctx, state) {
   drawText(ctx, right, VIEW_W - 14, 27, 25, COLORS.gold, 'right', 900);
 }
 
-export function drawLegendStrip(ctx) {
+export function drawLegendStrip(ctx, state) {
   ctx.fillStyle = COLORS.frameDark;
   ctx.fillRect(0, 734, VIEW_W, VIEW_H - 734);
-  const entries = legendEntries();
+  const entries = legendEntries(state ? boonStackEffect(state.boons).hazardBonus : 0);
   const slot = VIEW_W / entries.length;
   const swatches = ['#e8dcc3', '#42a5f5', '#90a4ae', '#2e7d32', '#a9713a', '#e53935'];
   ctx.font = '800 18px system-ui, sans-serif';
@@ -161,8 +162,13 @@ export function drawForecastPanel(ctx, state) {
     badgeX += pill(ctx, 'WEAK: THORNS x' + f.weakness, badgeX, y + 156, 15, COLORS.red, '#ffffff') + 8;
   }
   drawText(ctx, f.counter.reason, badgeX, y + 171, 15.5, f.counter.counters ? COLORS.red : COLORS.green, 'left', 900);
+  const bonus = boonStackEffect(state.boons).hazardBonus;
+  const baseHazard = { THORNS: 4, POND: 3, WALL: 2 }[f.hazardLabel];
+  const stackNote = baseHazard && bonus > 0
+    ? ' (' + baseHazard + '+' + bonus + ' barbed)' + (f.weakness > 1 ? ' x' + f.weakness : '')
+    : '';
   drawText(ctx, 'HP ' + f.defender.hp + '/' + f.defender.maxHp
-    + ' · SHOVE → ' + f.hazardLabel, x + 16, y + h - 13, 15, '#4e5d43', 'left', 800);
+    + ' · SHOVE → ' + f.hazardLabel + stackNote, x + 16, y + h - 13, 15, '#4e5d43', 'left', 800);
 }
 
 export function drawObjectives(ctx, state) {
@@ -243,64 +249,73 @@ export function drawSquadScreen(ctx, state) {
   drawText(ctx, '16 PESTS · 4 BOSSES', VIEW_W - 16, 82, 22, COLORS.gold, 'right', 900);
 
   const rects = [];
-  const cardW = 302, cardH = 238, gap = 14, startX = 16, startY = 104;
+  const roleColors = { SHOVE: COLORS.red, SETUP: COLORS.blue, SUPPORT: COLORS.green, WALL: '#6a4c00', FLEX: '#6a3d9a' };
+  const cardW = 302, cardH = 192, gap = 14, startX = 16, startY = 100;
   state.squadIds.forEach((heroId, i) => {
     const hero = heroById(heroId);
     const x = startX + i * (cardW + gap);
     panelBox(ctx, x, startY, cardW, cardH, COLORS.cream, COLORS.gold);
-    const roleColors = { SHOVE: COLORS.red, SETUP: COLORS.blue, SUPPORT: COLORS.green, WALL: '#6a4c00', FLEX: '#6a3d9a' };
-    pill(ctx, hero.role, x + 14, startY + 12, 22, roleColors[hero.role] || COLORS.green, '#ffffff');
-    drawText(ctx, roleTagline(hero.role), x + cardW - 14, startY + 28, 16, '#4e5d43', 'right', 700);
-    drawHeroSprite(ctx, hero, x + cardW / 2, startY + 104, 52);
-    drawText(ctx, hero.name, x + cardW / 2, startY + 168, 34, COLORS.ink, 'center', 900);
-    drawText(ctx, hero.species, x + cardW / 2, startY + 194, 18, '#4e5d43', 'center', 700);
-    drawText(ctx, 'HP ' + hero.hp + ' · ATK ' + hero.atk + ' · MOV ' + hero.mov,
-      x + cardW / 2, startY + 218, 17, COLORS.goldDark, 'center', 900);
+    pill(ctx, hero.role, x + 14, startY + 10, 21, roleColors[hero.role] || COLORS.green, '#ffffff');
+    drawText(ctx, roleTagline(hero.role), x + cardW - 14, startY + 26, 15, '#4e5d43', 'right', 700);
+    drawHeroSprite(ctx, hero, x + cardW / 2, startY + 88, 44);
+    drawText(ctx, hero.name, x + cardW / 2, startY + 138, 30, COLORS.ink, 'center', 900);
+    drawText(ctx, hero.species + ' · HP ' + hero.hp + ' ATK ' + hero.atk + ' MOV ' + hero.mov,
+      x + cardW / 2, startY + 166, 16, '#4e5d43', 'center', 800);
     rects.push({ id: 'squad-' + i, x, y: startY, w: cardW, h: cardH });
   });
 
-  // Bench flex row.
-  const benchY = startY + cardH + 14;
-  drawText(ctx, 'BENCH FLEX', 16, benchY + 40, 20, COLORS.gold, 'left', 900);
-  benchFlexIds.forEach((heroId, i) => {
-    const hero = heroById(heroId);
-    const x = 170 + i * 196;
-    panelBox(ctx, x, benchY, 184, 84, COLORS.panel, COLORS.panelLine);
-    drawHeroSprite(ctx, hero, x + 40, benchY + 42, 30);
-    drawText(ctx, hero.name, x + 78, benchY + 26, 22, COLORS.cream, 'left', 900);
-    pill(ctx, hero.tag || hero.role, x + 78, benchY + 42, 13, '#6a3d9a', '#ffffff');
-    rects.push({ id: 'bench-' + heroId, x, y: benchY, w: 184, h: 84 });
+  // Full 16-hero roster grid: proof of the count, every face distinct.
+  // Squad members are gold-framed; click any other hero to swap them in
+  // (bench flex: Rhea/Ivy/King/Sol carry MOBILITY/CONTROL tags).
+  const rosterY = startY + cardH + 10;
+  drawText(ctx, 'FULL ROSTER — 16 HEROES', 16, rosterY + 11, 17, COLORS.gold, 'left', 900);
+  drawText(ctx, 'click a bench hero to swap into the squad', VIEW_W - 16, rosterY + 11, 14, COLORS.muted, 'right', 700);
+  const cellW = (VIEW_W - 32 - 7 * 8) / 8, cellH = 58;
+  HERO_ROSTER.forEach((hero, i) => {
+    const x = 16 + (i % 8) * (cellW + 8);
+    const y = rosterY + 24 + Math.floor(i / 8) * (cellH + 6);
+    const inSquad = state.squadIds.includes(hero.id);
+    panelBox(ctx, x, y, cellW, cellH, inSquad ? '#2c5c36' : COLORS.panel, inSquad ? COLORS.gold : COLORS.panelLine);
+    drawHeroSprite(ctx, hero, x + 25, y + 30, 22);
+    drawText(ctx, hero.name, x + 56, y + 19, 16, COLORS.cream, 'left', 900);
+    drawText(ctx, hero.tag || hero.role, x + 56, y + 40, 12, roleColors[hero.role] === COLORS.green ? '#a5d6a7' : '#ffd94d', 'left', 900);
+    rects.push({ id: inSquad ? 'squad-' + state.squadIds.indexOf(hero.id) : 'bench-' + hero.id, x, y, w: cellW, h: cellH });
   });
-  const rest = HERO_ROSTER.filter((h) => !state.squadIds.includes(h.id) && !benchFlexIds.includes(h.id));
-  drawText(ctx, '+ ' + rest.length + ' MORE HEROES', 170 + 4 * 196 + 4, benchY + 28, 16, COLORS.gold, 'left', 900);
-  drawText(ctx, rest.slice(0, 4).map((h) => h.name).join(' · '), 170 + 4 * 196 + 4, benchY + 50, 14, COLORS.muted, 'left', 700);
-  drawText(ctx, rest.slice(4).map((h) => h.name).join(' · '), 170 + 4 * 196 + 4, benchY + 68, 14, COLORS.muted, 'left', 700);
 
   // Boon draft, priority order, stacked effect in the header.
-  const draftY = benchY + 100;
+  const draftY = rosterY + 24 + 2 * cellH + 18;
   drawText(ctx, 'CHOOSE A BOON', 16, draftY + 18, 26, COLORS.gold, 'left', 900);
   drawText(ctx, 'STACKED: ' + boonStackSummary(state.boons), VIEW_W - 16, draftY + 18, 22, COLORS.cream, 'right', 900);
   const choices = boonDraftChoices(state.boons);
-  const boonW = 410, boonH = 128;
+  const boonW = 410, boonH = 104;
   choices.forEach((boon, i) => {
     const x = 16 + i * (boonW + 14);
-    const y = draftY + 40;
+    const y = draftY + 36;
     panelBox(ctx, x, y, boonW, boonH, COLORS.cream, i === 0 ? COLORS.red : COLORS.goldDark);
     ctx.beginPath();
-    ctx.arc(x + 34, y + 34, 21, 0, Math.PI * 2);
+    ctx.arc(x + 32, y + 30, 20, 0, Math.PI * 2);
     ctx.fillStyle = i === 0 ? COLORS.red : '#8d6e00';
     ctx.fill();
-    drawText(ctx, String(boon.rank), x + 34, y + 35, 24, '#ffffff', 'center', 900);
-    drawText(ctx, boon.name, x + 66, y + 34, 30, COLORS.ink, 'left', 900);
-    drawText(ctx, boon.desc, x + 24, y + 72, 20, '#33402c', 'left', 800);
-    drawText(ctx, boon.detail, x + 24, y + 98, 17, '#6b7a5e', 'left', 700);
+    drawText(ctx, String(boon.rank), x + 32, y + 31, 23, '#ffffff', 'center', 900);
+    drawText(ctx, boon.name, x + 62, y + 30, 28, COLORS.ink, 'left', 900);
+    drawText(ctx, boon.desc, x + 22, y + 62, 19, '#33402c', 'left', 800);
+    drawText(ctx, boon.detail, x + 22, y + 86, 16, '#6b7a5e', 'left', 700);
     if (boon.stacks > 0) {
-      pill(ctx, 'OWNED x' + boon.stacks, x + boonW - 138, y + boonH - 42, 15, COLORS.green, '#ffffff');
+      pill(ctx, 'OWNED x' + boon.stacks, x + boonW - 134, y + boonH - 38, 14, COLORS.green, '#ffffff');
     }
     rects.push({ id: 'boon-' + boon.id, x, y, w: boonW, h: boonH });
   });
-  drawText(ctx, 'Click a boon to take it · click bench to swap into squad · ENTER to fight',
-    VIEW_W / 2, VIEW_H - 84, 17, COLORS.muted, 'center', 700);
+
+  // Pest proof strip: 16 pest kinds, 4 crowned bosses weak to thorns.
+  const pestY = draftY + 36 + boonH + 12;
+  drawText(ctx, '16 PESTS · 4 BOSSES', 16, pestY + 34, 20, COLORS.gold, 'left', 900);
+  drawText(ctx, 'WEAK: THORNS x2', 16, pestY + 58, 15, COLORS.redBright, 'left', 900);
+  const shownPests = [...PEST_KINDS.slice(0, 8), ...PEST_KINDS.filter((p) => p.boss)];
+  shownPests.forEach((pest, i) => {
+    const cx = 238 + i * 86;
+    drawPestSprite(ctx, pest, cx, pestY + 32, 26, pest.boss);
+    drawText(ctx, pest.name.split(' ').pop(), cx, pestY + 66, 11.5, pest.boss ? COLORS.gold : COLORS.muted, 'center', 800);
+  });
   return rects;
 }
 
